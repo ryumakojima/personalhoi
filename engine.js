@@ -126,7 +126,7 @@ function create(seed, dif) {
   /* 王国軍 */
   const ds = D.FIRST.map((k, i) => mkDiv(k, PN[i === 3 ? 'ジャル' : 'ジャル港'], 1)); firstCo();
   ops.army(S, ds.slice(0, 3).map(d => d.id), 'carr'); ops.army(S, [ds[3].id], 'whit');
-  S.calm[LM[cap.id]] = 24 * 110; daily0(); events(); return S;
+  S.calm[LM[cap.id]] = 24 * DF().calm; daily0(); events(); return S;
 }
 const wk0 = () => ({ kia: 0, wia: 0, mia: 0, sick: 0, dow: 0, dsick: 0, dis: 0, ret: 0, recv: 0, c: {} });
 
@@ -166,7 +166,7 @@ function divPow(d, key, p, o) {
 /* 編制画面で見せる師団の力。補給と組織率が満ちているときの値 */
 function rate(d, key, terr, cl) { const g = genOf(d); let L = 0, U = 0; for (const b of divBns(d)) { if (b.away || b.str < 1) continue; let x = bnPow(b, key, terr, cl || 'temperate', 1, g); if (terr === 'beach') x *= b.type === 'mar' ? .95 : .62; if (T[b.type].fr) L += x; else U += x; } return L + Math.min(U * .7, L * .9); }
 /* 追い詰められた側ほど粘る。残りの勝利点の割合で決まる */
-function lastStand(sd) { const v = S.vp1 === undefined ? .1 : S.vp1; return sd === 1 ? D.AI.last1 * clamp(1 - v / .22, 0, 1) : D.AI.last2 * clamp((v - .35) / .45, 0, 1); }
+function lastStand(sd) { const v = S.vp1 === undefined ? .1 : S.vp1; return sd === 1 ? D.AI.last1 * DF().last * clamp(1 - v / D.AI.lastv, 0, 1) : D.AI.last2 * clamp((v - .35) / .45, 0, 1); }
 function digMul(d, atts) { let k = 1; for (const a of atts) { const g = genOf(a); if (g && g.dig) k = Math.min(k, 1 - g.dig); if (isBL(a)) { const n = divBns(a).filter(b => b.type === 'sof' && b.str > 50).length; if (n) k = Math.min(k, 1 - Math.min(.5, n * .15)); } } return (1 + d.dig * .06 * k) * (1 + lastStand(side(d.o)) * (P[d.p] && P[d.p].nat === 'PR' ? 1 : 0)); }
 /* 攻める側と守る側の力の比。画面の「見込み」にも使う */
 function odds(p, att, o) {
@@ -407,9 +407,12 @@ function spread(sd, ds, F, goalD) {
   for (const d of ds) { const at = d.path.length && d.path[d.path.length - 1] > 0 ? d.path[d.path.length - 1] : d.p; if (busy(d)) { if (have[at] !== undefined) have[at]++; else if (have[d.p] !== undefined) have[d.p]++; continue; } if (have[d.p] !== undefined && have[d.p] < Math.max(1, Math.ceil(want[d.p] - .35))) { have[d.p]++; continue; } free.push(d); }
   let g = 0; while (free.length && g++ < 40) { let f = 0, b = -1e9; for (const x of F) { const v = want[x] - have[x] + (have[x] ? 0 : .6); if (v > b) { b = v; f = x; } } if (b < -1.2) break; const dd = distFrom(f, sd); let k = -1, bd = 1e9; free.forEach((d, i) => { const q = dd[d.p]; if (q >= 0 && q < bd) { bd = q; k = i; } }); have[f]++; if (k < 0) { want[f] = 0; continue; } const d = free.splice(k, 1)[0]; if (d.p !== f) { const r = landPath(d.p, f, sd, true); if (r) { d.path = r; d.mv = 0; } } }
 }
-function strike(sd, ds, thr, ok, max) {
-  const ready = ds.filter(d => d.p && !busy(d) && d.org > 58 && strOf(d) > .45 && d.sup > .28 && d.cd <= S.h), tg = {}; for (const d of ready) for (const e of ADJ[d.p]) if (hostile(sd, e.to) && (!ok || ok(e.to, d.p))) (tg[e.to] = tg[e.to] || []).push(d);
-  const list = []; for (const k in tg) { const q = +k, B = S.act[q]; if (B && B.side !== sd) continue; const c = tg[k], df = foesAt(sd, q); if (!df.length) { list.push({ q, c, v: 6 + (P[q].city ? P[q].city.vp : 0) * .3, e: 1 }); continue; } const o = odds(q, c); let thr2 = (thr === 'joint' ? (ADJ[q].some(e => AT[e.to].some(isBL)) ? D.AI.thrJ : D.AI.thr1) : thr) * (SUP[3 - sd] && SUP[3 - sd][q] < .05 ? .8 : 1); if (B) thr2 *= .8; if (o.R > thr2) list.push({ q, c, v: o.R + (P[q].city ? P[q].city.vp * .06 : 0) + ADJ[q].filter(e => friendly(sd, e.to)).length * .12, o }); }
+/* 取ったあとに孤立しそうな州か。まわりの味方の州が少なく、敵が多いほど危ない */
+const press = (sd, p) => { let a = 0; for (const e of ADJ[p]) if (hostile(sd, e.to)) for (const d of foesAt(sd, e.to)) a += rough(d) * (.45 + d.org / 180); return a; };
+function risky(q, c, k) { let link = 0; for (const e of ADJ[q]) if (friendly(1, e.to) && (SUP[1][e.to] || 0) > .3) link++; const w = d => rough(d) * (.45 + d.org / 180), f = c.reduce((a, d) => a + w(d), 0) + ADJ[q].reduce((a, e) => a + (friendly(1, e.to) ? AT[e.to].reduce((x, d) => x + (side(d.o) === 1 && !d.ret && !c.includes(d) ? w(d) * .7 : 0), 0) : 0), 0); return press(1, q) * k > f * (link <= 1 ? .5 : link === 2 ? 1.2 : 2.2); }
+function strike(sd, ds, thr, ok, max, opt) {
+  const ready = ds.filter(d => d.p && !busy(d) && d.org > (opt ? opt.org : 58) && strOf(d) > .45 && d.sup > .28 && d.cd <= S.h), tg = {}; for (const d of ready) for (const e of ADJ[d.p]) if (hostile(sd, e.to) && (!ok || ok(e.to, d.p))) (tg[e.to] = tg[e.to] || []).push(d);
+  const list = []; for (const k in tg) { const q = +k, B = S.act[q]; if (B && B.side !== sd) continue; const c = tg[k], df = foesAt(sd, q); if (opt && opt.safe && risky(q, c, opt.safe)) continue; if (!df.length) { list.push({ q, c, v: 6 + (P[q].city ? P[q].city.vp : 0) * .3, e: 1 }); continue; } const o = odds(q, c); let thr2 = (thr === 'joint' ? (ADJ[q].some(e => AT[e.to].some(isBL)) ? D.AI.thrJ : D.AI.thr1) : thr) * (SUP[3 - sd] && SUP[3 - sd][q] < .05 ? .8 : 1); if (B) thr2 *= .8; if (o.R > thr2) list.push({ q, c, v: o.R + (P[q].city ? P[q].city.vp * .06 : 0) + ADJ[q].filter(e => friendly(sd, e.to)).length * .12, o }); }
   list.sort((a, b) => b.v - a.v); const used = new Set(); let n = 0;
   for (const x of list) { if (n >= (max || 99)) break; const c = x.c.filter(d => !used.has(d.id)); if (!c.length) continue; if (x.e) { const d = c.sort((a, b) => speedOf(b) - speedOf(a) + (AT[b.p].length - AT[a.p].length) * .5)[0]; if (AT[d.p].filter(z => side(z.o) === sd).length < 2 && ADJ[d.p].some(e => e.to !== x.q && foesAt(sd, e.to).length > 1)) continue; used.add(d.id); d.path = [x.q]; d.mv = 0; n++; continue; }
     if (c.length < x.c.length && odds(x.q, c).R < (thr === 'joint' ? 1.5 : thr)) continue; for (const d of c.slice(0, 7)) { used.add(d.id); d.path = [x.q]; d.mv = 0; } n++; }
@@ -438,13 +441,22 @@ function segment(a) {
   const score = f => (dG ? dG[f] * 1.6 : 0) + dA[f] * (dG ? .5 : 1); const seg = [F.slice().sort((x, y) => score(x) - score(y))[0]], left = new Set(F); left.delete(seg[0]);
   while (seg.length < k && left.size) { let b = 0, bs = 1e9; for (const f of left) { const near = seg.some(s => ADJ[s].some(e => e.to === f)); const v = score(f) + (near ? 0 : 6); if (v < bs) { bs = v; b = f; } } if (bs > 60) break; seg.push(b); left.delete(b); } a.seg = seg; return seg;
 }
+/* 孤立しそうな師団、補給の切れた師団を、つながりのよい隣の州へ下げる */
+function pullBack(a, ds) {
+  const k = a.mode === 'care' ? D.CMD.care[4] : D.CMD.norm[4]; for (const d of ds) { if (busy(d)) continue; const p = d.p, E = press(1, p); if (!E) continue; const L = ADJ[p].filter(e => friendly(1, e.to)).map(e => e.to), good = L.filter(q => (SUP[1][q] || 0) > .25), M = AT[p].reduce((x, y) => x + (side(y.o) === 1 && !y.ret ? rough(y) * (.45 + y.org / 180) : 0), 0) * D.TER[P[p].t].d;
+    if (!good.length || !((good.length === 1 && E > M * k) || (d.sup < .2) || (d.org < 26 && E > M * .9))) continue; const v = q => ADJ[q].filter(e => friendly(1, e.to)).length - press(1, q) * .12 + (SUP[1][q] || 0) * 2, q = good.sort((x, y) => v(y) - v(x))[0]; if (v(q) <= good.length - E * .12) continue; d.path = [q]; d.mv = 0; d.rest = S.h + 72; }
+}
 function armyTurn(a) {
-  a.divs = a.divs.filter(i => S.divs[i]); if (!a.front) return; const lm = LM[a.front]; if (a.goal && friendly(1, a.goal)) { if (a.exec) news(`${a.name}が目標の${P[a.goal].n}に到達`, 'win', a.goal); a.front = a.goal; a.goal = 0; a.exec = 0; }
-  const seg = segment(a); if (!seg.length) { a.exec = 0; return; } if (a.exec) { const c = seg[0]; a.front = c; }
+  const had = a.divs.length; a.divs = a.divs.filter(i => S.divs[i]); if (!a.divs.length) { if (had || a.exec) a.gone = 1; a.exec = 0; return; } a.stuck = 0; if (!a.front) return; const lm = LM[a.front]; if (a.goal && friendly(1, a.goal)) { if (a.exec) news(`${a.name}が目標の${P[a.goal].n}に到達`, 'win', a.goal); a.front = a.goal; a.goal = 0; a.exec = 0; }
+  const seg = segment(a); if (!seg.length) { a.exec = 0; a.seg = []; a.stuck = a.divs.some(i => S.divs[i].p) ? 1 : 0; return; } if (a.exec) { const c = seg[0]; a.front = c; }
   for (const i of a.divs) { const d = S.divs[i]; if (d.man && !d.path.length && d.p) d.man = 0;   // 海の向こうにいる師団は、7割そろったら前線に近い港へ船で送る
-    if (d.p && LM[d.p] !== lm && !d.path.length && !d.land && !d.drop && !S.act[d.p] && d.org > 50 && strOf(d) > .7) { const dA = distFrom(a.front, 0), q = ports(1).filter(p => LM[p] === lm && dA[p] >= 0).sort((x, y) => dA[x] - dA[y])[0], r = q && route(d.p, q, 1); if (r) { d.path = r; d.mv = 0; } } }
+    if (d.p && LM[d.p] !== lm && !d.path.length && !d.land && !d.drop && !S.act[d.p] && d.org > 50 && strOf(d) > .7) { const dA = distFrom(a.front, 0), q = ports(1).filter(p => LM[p] === lm && dA[p] >= 0).sort((x, y) => dA[x] - dA[y])[0], r = q && route(d.p, q, 1); if (r) { d.path = r; d.mv = 0; } else a.stuck = 1; } }
   const ds = a.divs.map(i => S.divs[i]).filter(d => d.p && LM[d.p] === lm && !d.man && !d.land && !d.drop && !d.sea); let gd = null; if (a.exec && a.goal && LM[a.goal] === lm) { gd = distFrom(a.goal, 0); seg.minD = Math.min(...seg.map(f => gd[f])); }
-  spread(1, ds, seg, gd); if (a.exec) { const thr = a.mode === 'care' ? 1.55 : a.mode === 'push' ? .85 : 1.15, lim = gd ? seg.minD + 2 : 99; strike(1, ds, thr, (q, f) => !gd || gd[q] < gd[f] || (gd[q] <= gd[f] && gd[q] <= lim) || SUP[2][q] < .05, a.mode === 'push' ? 6 : 4); }
+  /* 疲れたら攻勢を休み、立て直してから再開する（総攻撃は休まない） */
+  const push = a.mode === 'push', mean = ds.length ? ds.reduce((x, d) => x + d.org * Math.min(1, strOf(d) + .15), 0) / ds.length : 0; a.hold = push ? 0 : a.hold ? (mean < (a.mode === 'care' ? D.CMD.care[1] : D.CMD.norm[1]) ? 1 : 0) : (mean < (a.mode === 'care' ? D.CMD.care[0] : D.CMD.norm[0]) ? 1 : 0); if (!push) pullBack(a, ds);
+  spread(1, ds.filter(d => !(d.rest > S.h)), seg, gd); if (a.exec && !a.hold) {
+    /* 攻められない日が続いたら、少しずつ大胆になる（30日で最大） */
+    const at = ds.some(d => d.path[0] > 0 && hostile(1, d.path[0])); a.idle = at ? 0 : Math.min(120, (a.idle || 0) + 1); const bold = 1 - a.idle / 120 * .85; const thr = (a.mode === 'care' ? 1.55 : a.mode === 'push' ? .85 : 1.15) * (.82 + .18 * bold), lim = gd ? seg.minD + 2 : 99; strike(1, ds, thr, (q, f) => !gd || gd[q] < gd[f] || (gd[q] <= gd[f] && gd[q] <= lim) || SUP[2][q] < .05, a.mode === 'push' ? 6 : 4, { org: push ? 45 : (a.mode === 'care' ? D.CMD.care : D.CMD.norm)[2], safe: push ? 0 : (a.mode === 'care' ? D.CMD.care : D.CMD.norm)[3] * bold }); }
 }
 
 /* ======== 年表 ======== */
@@ -474,7 +486,7 @@ function events() {
 function tick(st) {
   S = st; if (S.over) return S; if (!AT.length || AT.s !== S) { index(); AT.s = S; daily0(); }
   S.h++; moves(); battles();
-  if (S.h % 6 === 0) for (const a of S.armies) armyTurn(a);
+  if (S.h % 6 === 0) { for (const a of S.armies) armyTurn(a); for (const a of S.armies.filter(a => a.gone)) news(`${a.name}は、すべての師団を失った`, 'bad'); S.armies = S.armies.filter(a => !a.gone); }
   if (S.h % 12 === 3) aiTurn(2); if (S.h % 12 === 9) aiTurn(1);
   if (S.h % 24 === 0) { SUP[1] = supplyMap(1); SUP[2] = supplyMap(2); recover(); health(); hospitals(); replacements(); for (const i in S.bns) if (S.bns[i].co && !S.bns[i].dead) CO.day(S, S.bns[i]); schoolDay(); vision(); S.vp1 = vpShare(); events(); if (S.h % 480 === 0) shift2(); if (S.h % 720 === 0) recruit(); if (S.h % 168 === 0) politics(); }
   return S;
