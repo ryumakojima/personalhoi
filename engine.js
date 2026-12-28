@@ -24,7 +24,7 @@ const dock = p => { const o = P[p]; if (o.dock !== undefined) return o.dock; con
 const seaCache = {};
 function seaRoute(a, b) {
   const k = a + '>' + b; if (seaCache[k]) return seaCache[k];
-  const s = dock(a), t = dock(b), dist = new Float32Array(GW * GH).fill(1e9), pv = new Int32Array(GW * GH).fill(-1), q = [[0, s]]; dist[s] = 0;
+  const s = dock(a), t = dock(b), dist = new Float64Array(GW * GH).fill(1e9), pv = new Int32Array(GW * GH).fill(-1), q = [[0, s]]; dist[s] = 0;
   while (q.length) { let m = 0; for (let i = 1; i < q.length; i++) if (q[i][0] < q[m][0]) m = i; const [d, i] = q[m]; q[m] = q[q.length - 1]; q.pop(); if (i === t) break; if (d > dist[i]) continue; const x = i % GW, y = i / GW | 0;
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) { if (!a && !b) continue; const X = x + a, Y = y + b, j = Y * GW + X; if (X < 0 || Y < 0 || X >= GW || Y >= GH || !open[j]) continue; const c = d + Math.hypot(a, b); if (c < dist[j] - 1e-6) { dist[j] = c; pv[j] = i; q.push([c, j]); } } }
   let pts = [], c = t; while (c >= 0) { pts.push([(c % GW) * 32 + 16, (c / GW | 0) * 32 + 16]); c = pv[c]; } pts.reverse();
@@ -56,7 +56,7 @@ const hostile = (sd, p) => foe(sd, side(S.ctl[p])), friendly = (sd, p) => side(S
 let AT = [], SUP = [null, null, null], VIS = null, FR = {};
 function index() { AT = Array.from({ length: NP + 1 }, () => []); for (const k in S.divs) { const d = S.divs[k]; if (d.p) AT[d.p].push(d); } }
 const foesAt = (sd, p) => AT[p].filter(d => foe(sd, side(d.o)) && !d.ret);
-function setP(d, p) { if (d.p) { const a = AT[d.p], i = a.indexOf(d); if (i >= 0) a.splice(i, 1); } d.p = p; if (p) AT[p].push(d); }
+function setP(d, p) { if (d.p) { const a = AT[d.p], i = a.indexOf(d); if (i >= 0) a.splice(i, 1); } d.p = p; if (p) { AT[p].push(d); if (d.regs) { const t = d.tr = d.tr || []; if (!t.length || t[t.length - 1][1] !== p) t.push([S.h, p]); } } }
 
 /* ======== 気候 ======== */
 function temp(p, m) { const o = P[p], north = o.y < 1120, lat = Math.abs(o.y - 1120) * .07; return o.T + .30 * lat * Math.cos(2 * Math.PI * (m - (north ? 7 : 1)) / 12); }
@@ -210,14 +210,17 @@ function hurt(d, fr, B, retreat) {
 const RES = { win: '攻略', hold: '撃退', lost: '失陥', stop: '攻撃中止', fail: '上陸失敗' };
 function partOf(rec, d, b) { let x = rec.part[b.id]; if (!x) { const r = d.regs.find(r => r.bns.includes(b.id)); x = rec.part[b.id] = { d: d.name, r: r.name, n: bnShort(b), ty: b.type, st: b.str, kia: 0, wia: 0, mia: 0, sick: 0, c: {}, k: {} }; b.bt.push(rec.id); } return x; }
 const sumPart = B => Object.values(B.part).reduce((a, p) => { a.st += p.st; a.kia += p.kia; a.wia += p.wia; a.mia += p.mia; a.sick += p.sick; return a; }, { st: B.st0 || 0, kia: 0, wia: 0, mia: 0, sick: 0 });
+/* まわりの師団の配置を写し取る [州, 国, 兵種, 師団数] */
+function snap(p) { const near = new Set([p]); for (const e of ADJ[p]) { near.add(e.to); for (const f of ADJ[e.to]) near.add(f.to); } const o = []; for (const q of near) { const G = {}; for (const d of AT[q]) { const k = isBL(d) ? 'BL' : d.o, g = G[k] = G[k] || { n: 0, t: {} }, ty = isBL(d) ? mainTy(d) : d.k; g.n++; g.t[ty] = (g.t[ty] || 0) + 1; } for (const k in G) o.push([q, k, Object.keys(G[k].t).sort((a, b) => G[k].t[b] - G[k].t[a])[0], G[k].n]); } return o; }
+const mainTy = d => { const c = {}; for (const b of divBns(d)) if (T[b.type].fr) c[b.type] = (c[b.type] || 0) + 1; return Object.keys(c).sort((a, b) => c[b] - c[a])[0] || 'inf'; };
 /* 王国軍が加わった戦いだけ、詳報を作る */
 function record(B, ds) {
   if (!B.rec) {
     const bl = ds.find(isBL), kind = side(bl.o) === B.side ? 'atk' : 'def', old = S.battles.length && S.battles.slice(-12).find(r => r.p === B.p && r.kind === kind && r.end !== null && S.h - r.end < 120 && r.res === (kind === 'atk' ? 'stop' : 'hold'));
     if (old) { old.end = null; old.res = ''; B.rec = old.id; }
-    else { const n = S.battles.filter(r => r.p === B.p).length + 1, r = { id: id(), p: B.p, name: (n > 1 ? `第${n}次` : '') + `${P[B.p].n}の戦い`, terr: B.land ? 'beach' : P[B.p].t, kind, land: B.land ? 1 : 0, cl: climate(B.p), start: S.h, end: null, res: '', part: {}, ally: [], foe: [], notes: [], days: [] }; S.battles.push(r); B.rec = r.id; }
+    else { const n = S.battles.filter(r => r.p === B.p).length + 1, r = { id: id(), p: B.p, name: (n > 1 ? `第${n}次` : '') + `${P[B.p].n}の戦い`, terr: B.land ? 'beach' : P[B.p].t, kind, land: B.land ? 1 : 0, cl: climate(B.p), start: S.h, end: null, res: '', part: {}, ally: [], foe: [], notes: [], days: [] }; r.sn = snap(B.p); S.battles.push(r); B.rec = r.id; }
   }
-  const r = S.battles.find(x => x.id === B.rec); for (const d of ds) if (isBL(d)) for (const b of divBns(d)) if (!b.away && b.str > 0) partOf(r, d, b); return r;
+  const r = S.battles.find(x => x.id === B.rec); for (const d of ds) if (isBL(d)) for (const b of divBns(d)) if (!b.away && b.str > 0) partOf(r, d, b); const fr = r.fr = r.fr || []; for (const i of B.att) { const d = S.divs[i]; if (!d) continue; if (d.p && !fr.includes(d.p)) fr.push(d.p); if (d.land) r.lf = d.land.from; if (d.drop) r.dp = 1; } return r;
 }
 function join(p, d, o) { let B = S.act[p]; if (!B) B = S.act[p] = { p, side: side(d.o), att: [], h0: S.h, land: o && o.land ? 1 : 0, R: 1, rec: '' }; if (B.side !== side(d.o)) return null; if (!B.att.includes(d.id)) B.att.push(d.id); d.dig = 0; return B; }
 function battles() {
@@ -262,7 +265,7 @@ function surrender(d, B) {
 const breakout = d => { const sd = side(d.o), dd = distFrom(d.p, 0, 3), o = []; for (let q = 1; q <= NP; q++) if (dd[q] > 1 && friendly(sd, q) && !foesAt(sd, q).length && (SUP[sd][q] || 0) > .2) o.push(q); return o.sort((a, b) => dd[a] - dd[b]); };
 /* 降伏・壊滅した敵師団の記録 [時, 名前, 型, 捕虜, 州, 国, id] */
 const fell = (d, cap) => { if (side(d.o) === 2) (S.fallen = S.fallen || []).push([S.h, d.name, d.k, cap, d.p, d.o, d.id]); };
-function kill(d) { if (d.p) setP(d, 0); delete S.divs[d.id]; for (const a of S.armies) a.divs = a.divs.filter(i => i !== d.id); }
+function kill(d) { if (d.regs) (S.gone = S.gone || []).push({ id: d.id, name: d.name, h: S.h, p: d.p, tr: d.tr || [], bns: d.regs.flatMap(r => r.bns), end: 1 }); if (d.p) setP(d, 0); delete S.divs[d.id]; for (const a of S.armies) a.divs = a.divs.filter(i => i !== d.id); }
 function closeB(B, w) {
   delete S.act[B.p]; for (const i of B.att) { const d = S.divs[i]; if (d) flush(d, B); } for (const d of AT[B.p]) if (!B.att.includes(d.id)) flush(d, B); if (!B.rec) return;
   const r = S.battles.find(x => x.id === B.rec), atk = r.kind === 'atk'; r.end = S.h; r.res = w === 'att' ? (atk ? 'win' : 'lost') : (atk ? (B.land ? 'fail' : 'stop') : 'hold'); const s = sumPart(r), good = r.res === 'win' || r.res === 'hold';

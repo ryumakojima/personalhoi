@@ -2,9 +2,9 @@
    座標: 地図は 4096×2048。画面 = (地図 − cam) × z + 画面の中心 */
 (function () {
 const D = DATA, E = ENGINE, M = MAP, P = E.P, NP = E.NP, $ = i => document.getElementById(i);
-const cv = $('map'), g = cv.getContext('2d'), mini = $('mini'), TAU = Math.PI * 2;
+const cv = $('map'), mini = $('mini'), TAU = Math.PI * 2;
 const V = { cam: { x: 1500, y: 1240, z: 1.15 }, sel: new Set(), army: '', mode: null, hover: 0, prov: 0, layer: 'pol', battle: 0, chip: null, S: null, running: false, hits: [], past: null, scars: null, onclick: null, onorder: null, onhover: null, onselect: null };
-let W = 0, H = 0, dpr = 1, dirty = true, anim = 0, relief = null, pol = null, polKey = '', polCtl = null, polT = 0, relief2 = null, reliefS = null, sup = null, supKey = '', bordPath = null, frontPath = null, labels = [], img = new Image();
+let g = cv.getContext('2d'), W = 0, H = 0, dpr = 1, dirty = true, anim = 0, relief = null, pol = null, polKey = '', polCtl = null, polT = 0, relief2 = null, reliefS = null, sup = null, supKey = '', bordPath = null, frontPath = null, labels = [], img = new Image();
 const rgb = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`, nat = o => D.NATIONS[o], clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 /* ======== 形の準備 ======== */
@@ -146,6 +146,33 @@ function scars(z) { for (const q of V.scars) { const c = P[q.p].city, X = sx(P[q
 /* 戦史の再生で、その日に続いていた戦い */
 function pastBattles(z, now) { const l = V.past.bt || [], put = []; for (const q of l) { const c = P[q.p].city, X = sx(c ? c.x : P[q.p].x), Y = sy(c ? c.y : P[q.p].y); if (!vis(X, Y, 60)) continue; g.globalAlpha = q.a; const r = 10 + 2 * Math.sin(now / 140 + q.p); swords(X, Y - 16, r, q.w ? '#4f8a3f' : '#b23a2a', '#fff3cf'); if (q.a === 1 && !put.some(u => Math.abs(u[0] - X) < 130 && Math.abs(u[1] - Y) < 18)) { put.push([X, Y]); text(q.n, X, Y - 36, F(12.500), '#fff6da'); } g.globalAlpha = 1; } }
 let miniT = 0; function drawMini(f) { if (!mini || !mini.offsetParent || !relief) return; const n = performance.now(); if (!f && n - miniT < 90) return; miniT = n; const c = mini.getContext('2d'), w = mini.width, h = mini.height; c.drawImage(reliefS, 0, 0, w, h); c.fillStyle = 'rgba(10,14,16,.25)'; c.fillRect(0, 0, w, h); if (pol) c.drawImage(pol, 0, 0, w, h); const k = w / M.w; c.strokeStyle = '#fff'; c.lineWidth = 1.500; c.strokeRect((V.cam.x - W / 2 / V.cam.z) * k, (V.cam.y - H / 2 / V.cam.z) * k, W / V.cam.z * k, H / V.cam.z * k); }
+
+/* ======== 書類に入れる小さな地図 ======== */
+/* 別のキャンバスに、その時点の支配で地図を描く。ps=収める州 */
+function chart(c2, ps, ctl, zmax, over) {
+  const sv = [g, W, H, V.cam, V.hits], w = c2.clientWidth || 640, h = c2.clientHeight || 300; if (!relief) return; c2.width = w * dpr; c2.height = h * dpr; g = c2.getContext('2d'); W = w; H = h;
+  let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const p of ps) { x0 = Math.min(x0, BOX[p][0]); y0 = Math.min(y0, BOX[p][1]); x1 = Math.max(x1, BOX[p][2]); y1 = Math.max(y1, BOX[p][3]); }
+  const z = clamp(Math.min(w / (x1 - x0 + 50), h / (y1 - y0 + 40)), .24, zmax); V.cam = { x: clamp((x0 + x1) / 2, w / 2 / z, M.w - w / 2 / z), y: clamp((y0 + y1) / 2, h / 2 / z, M.h - h / 2 / z), z }; const X = sx(0), Y = sy(0), a = [wx(-60), wy(-60), wx(w + 60), wy(h + 60)];
+  try {
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.imageSmoothingQuality = 'high'; g.fillStyle = '#22394d'; g.fillRect(0, 0, w, h); g.drawImage(z * dpr < .52 && relief2 ? relief2 : relief, X, Y, M.w * z, M.h * z); g.setTransform(dpr * z, 0, 0, dpr * z, dpr * X, dpr * Y); g.lineJoin = g.lineCap = 'round';
+    const U = {}, B = {}, bo = new Path2D(), fr = new Path2D(), on = p => p && BOX[p][0] < a[2] && BOX[p][2] > a[0] && BOX[p][1] < a[3] && BOX[p][3] > a[1]; for (let p = 1; p <= NP; p++) if (on(p)) (U[ctl[p]] = U[ctl[p]] || new Path2D()).addPath(SHAPE[p]);
+    for (const q of ARC) { const m = q.l && ctl[q.l], n = q.r && ctl[q.r]; if (m === n || !(on(q.l) || on(q.r))) continue; if (m) lineTo(B[m] = B[m] || new Path2D(), q.p, true); if (n) lineTo(B[n] = B[n] || new Path2D(), q.p, true); if (m && n) lineTo(nat(m).side && nat(n).side && nat(m).side !== nat(n).side ? fr : bo, q.p, true); }
+    for (const o in U) { const k = nat(o).col; g.save(); g.clip(U[o]); g.fillStyle = rgb(k, .34); g.fill(U[o]); if (B[o]) for (const [lw, al] of [[34, .24], [16, .34]]) { g.strokeStyle = rgb(k, al); g.lineWidth = lw; g.stroke(B[o]); } g.restore(); }
+    if (z > .5) { g.strokeStyle = 'rgba(18,20,14,.35)'; g.lineWidth = 1 / z; g.stroke(inner); g.strokeStyle = 'rgba(30,24,18,.7)'; g.lineWidth = 2 / z; g.stroke(rail); } g.strokeStyle = 'rgba(12,16,18,.6)'; g.lineWidth = 1.200 / z; g.stroke(coast); g.strokeStyle = 'rgba(14,14,10,.85)'; g.lineWidth = 2 / z; g.stroke(bo); g.strokeStyle = 'rgba(12,10,8,.95)'; g.lineWidth = 4.500 / z; g.stroke(fr); g.strokeStyle = 'rgba(240,232,208,.9)'; g.lineWidth = 1.600 / z; g.stroke(fr);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.textAlign = 'center'; g.textBaseline = 'middle'; V.hits = []; over(z);
+  } finally { [g, W, H, V.cam, V.hits] = sv; }
+}
+const pos2 = p => { const s = spot(p); return [sx(s[0]), sy(s[1])]; };
+/* 詳報の戦況図。B=戦いの記録 */
+V.sketch = (c2, B, ctl) => { const fr = B.fr || [], ps = [B.p, ...fr, ...E.ADJ[B.p].map(e => e.to)]; chart(c2, ps, ctl, 2.200, z => {
+  cities(z); const b = pos2(B.p), ours = B.kind === 'atk', col = ours ? 'rgba(120,176,255,.97)' : 'rgba(244,120,98,.97)'; if (B.lf) { const r = E.seaRoute(B.lf, B.p); g.strokeStyle = col; g.lineWidth = 2.500; g.setLineDash([8, 6]); g.beginPath(); r.pts.forEach(([x, y], i) => i ? g.lineTo(sx(x), sy(y)) : g.moveTo(sx(x), sy(y))); g.stroke(); g.setLineDash([]); }
+  const put = []; for (const [p, o, k, n] of (B.sn || []).slice().sort((a, b) => (a[1] === 'BL') - (b[1] === 'BL'))) { const c = P[p].city, x = sx(c ? c.x : P[p].x), y0 = sy(c ? c.y : P[p].y) - (c ? 21 : 2); if (!vis(x, y0, 20)) continue; let y = y0; for (const q of SPOT) if (!put.some(u => Math.abs(u[0] - x - q[0]) < 63 && Math.abs(u[1] - y0 - q[1]) < 25.500)) { put.push([x + q[0], y0 + q[1], o, k, n]); break; } }
+  for (const f of fr) arrow(pos2(f), b, col, 6, 0); for (const [x, y, o, k, n] of put) plate(x, y, o, k, n, 1, 100, {}); swords(b[0], b[1] + (P[B.p].city ? 26 : 22), 13, B.res === 'win' || B.res === 'hold' ? '#4f8a3f' : B.end === null ? '#b98a2c' : '#b23a2a', '#fff3cf'); }); };
+/* 師団の足あと。tr=[[時, 州]…] */
+V.trail = (c2, tr, ctl, bt, label) => { if (!tr.length) return; { let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (const t of tr) { const b = BOX[t[1]]; x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); x1 = Math.max(x1, b[2]); y1 = Math.max(y1, b[3]); } const w = c2.clientWidth || 640; c2.style.height = clamp((y1 - y0 + 60) / (x1 - x0 + 60) * w, 260, Math.min(620, w * 1.150)) + 'px'; } chart(c2, tr.map(t => t[1]), ctl, 1.700, z => {
+  const pt = tr.map(t => pos2(t[1])); g.lineCap = g.lineJoin = 'round'; for (let i = 1; i < pt.length; i++) { const a = pt[i - 1], b = pt[i], sea = !E.ADJ[tr[i - 1][1]].some(e => e.to === tr[i][1]), u = i / pt.length; for (const [w, c] of [[5, 'rgba(10,12,8,.7)'], [2.600, `rgba(${Math.round(150 + 105 * u)},${Math.round(190 + 40 * u)},255,.95)`]]) { g.strokeStyle = c; g.lineWidth = w; if (sea) g.setLineDash([7, 7]); g.beginPath(); g.moveTo(a[0], a[1]); if (sea) { for (const q of E.seaRoute(tr[i - 1][1], tr[i][1]).pts) g.lineTo(sx(q[0]), sy(q[1])); } g.lineTo(b[0], b[1]); g.stroke(); g.setLineDash([]); } }
+  for (const p of bt) { const q = pos2(p); swords(q[0], q[1], 7, '#7d3a2d', '#f3e6bf'); } cities(Math.min(z, .84)); const put = [], seen = new Set(); tr.forEach((t, i) => { const last = i === tr.length - 1; if (!last && i && (!P[t[1]].city || seen.has(t[1]))) return; seen.add(t[1]); const [x, y] = pt[i]; if (!last && i && put.some(q => Math.abs(q[0] - x) < 84 && Math.abs(q[1] - y) < 30)) return; put.push([x, y]); text((last ? 'いま ' : '') + label(t[0]), x, y - 14, F(11.500), last ? '#ffe9a8' : '#dfeaff'); });
+  const e = pt[pt.length - 1]; g.fillStyle = '#ffe9a8'; g.strokeStyle = '#12140e'; g.lineWidth = 2; g.beginPath(); g.arc(e[0], e[1], 6, 0, TAU); g.fill(); g.stroke(); }); };
 
 /* ======== カメラ ======== */
 const zmin = () => Math.max(W / M.w, H / M.h, .2);
