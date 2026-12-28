@@ -256,10 +256,12 @@ function surrender(d, B) {
     setP(d, q); d.org = 4; d.path = []; d.mv = 0; d.ret = 0; d.dig = 0; d.man = 0; d.cd = S.h + 96; return; }
   if (isBL(d) && P[p].c) { const port = ports(1).filter(q => q !== p).sort((a, b) => Math.hypot(P[a].x - P[p].x, P[a].y - P[p].y) - Math.hypot(P[b].x - P[p].x, P[b].y - P[p].y))[0]; if (port) { const rec = B && B.rec && S.battles.find(r => r.id === B.rec); let n = 0; for (const b of divBns(d)) if (!b.away) { const m = missing(b, bin(b.str, .38), rec ? partOf(rec, d, b) : null); n += m; log(b, `${P[p].n}で退路を断たれ、海から脱出。${m}名が行方不明`); } news(`${d.name}が${P[p].n}から海路で脱出。${n.toLocaleString()}名が行方不明`, 'big', p); sail(d, port); d.org = 5; return; } }
   if (isBL(d)) { let n = 0; const rec = B && B.rec && S.battles.find(r => r.id === B.rec); for (const b of divBns(d).slice()) { if (b.away) continue; const m = missing(b, b.str, rec ? partOf(rec, d, b) : null); n += m; log(b, `${P[p].n}で包囲され降伏。${m}名が捕虜・行方不明`); b.dead = bnName(b); b.deadH = S.h; } news(`${d.name}が${P[p].n}で包囲され降伏。${n.toLocaleString()}名が捕虜・行方不明`, 'big', p); polShift(-10); }
-  else { if (sd === 2) { S.foeLoss += d.men; S.foeEst += d.men; S.cap += d.men; } if (B && B.rec) { const r = S.battles.find(x => x.id === B.rec), l = sd === 2 ? r.foe : r.ally; let x = l.find(q => q.id === d.id); if (!x) l.push(x = { id: d.id, o: d.o, n: d.name, k: d.k, m: d.men, l: 0, e: 1 }); x.cap = d.men; } if (VIS && VIS[p]) news(`${d.name}が${P[p].n}で包囲され降伏。捕虜${d.men.toLocaleString()}名`, sd === 2 ? 'win' : 'bad', p); }
+  else { fell(d, d.men); if (sd === 2) { S.foeLoss += d.men; S.foeEst += d.men; S.cap += d.men; } if (B && B.rec) { const r = S.battles.find(x => x.id === B.rec), l = sd === 2 ? r.foe : r.ally; let x = l.find(q => q.id === d.id); if (!x) l.push(x = { id: d.id, o: d.o, n: d.name, k: d.k, m: d.men, l: 0, e: 1 }); x.cap = d.men; } if (VIS && VIS[p]) news(`${d.name}が${P[p].n}で包囲され降伏。捕虜${d.men.toLocaleString()}名`, sd === 2 ? 'win' : 'bad', p); }
   kill(d);
 }
 const breakout = d => { const sd = side(d.o), dd = distFrom(d.p, 0, 3), o = []; for (let q = 1; q <= NP; q++) if (dd[q] > 1 && friendly(sd, q) && !foesAt(sd, q).length && (SUP[sd][q] || 0) > .2) o.push(q); return o.sort((a, b) => dd[a] - dd[b]); };
+/* 降伏・壊滅した敵師団の記録 [時, 名前, 型, 捕虜, 州, 国, id] */
+const fell = (d, cap) => { if (side(d.o) === 2) (S.fallen = S.fallen || []).push([S.h, d.name, d.k, cap, d.p, d.o, d.id]); };
 function kill(d) { if (d.p) setP(d, 0); delete S.divs[d.id]; for (const a of S.armies) a.divs = a.divs.filter(i => i !== d.id); }
 function closeB(B, w) {
   delete S.act[B.p]; for (const i of B.att) { const d = S.divs[i]; if (d) flush(d, B); } for (const d of AT[B.p]) if (!B.att.includes(d.id)) flush(d, B); if (!B.rec) return;
@@ -284,8 +286,10 @@ function moves() {
 function arrive(d, p) {
   const sd = side(d.o), was = ctl(p); setP(d, p); d.path.shift(); d.mv = 0; d.ret = 0; if (hostile(sd, p)) { take(p, d.o, was); d.org = Math.max(8, d.org - D.AI.tire); } if (!d.path.length) d.man = 0;
 }
+/* 支配の移り変わりを残す。[時, 州, 前の支配, 後の支配] */
+function turned(p, was) { if (was !== S.ctl[p]) (S.tl = S.tl || []).push([S.h, p, was, S.ctl[p]]); }
 function take(p, o, was) {
-  const own = P[p].nat; S.ctl[p] = own === 'PR' ? (side(o) === 1 ? 'RV' : 'RG') : side(own) === side(o) ? own : o; /* 解放した土地は革命側に渡す */ if (o === 'BL') { const l = S.lib = S.lib || [0, 0]; l[0]++; if (P[p].city) l[1]++; } const c = P[p].city, sd = side(o); FR = {};
+  const own = P[p].nat, was0 = S.ctl[p]; S.ctl[p] = own === 'PR' ? (side(o) === 1 ? 'RV' : 'RG') : side(own) === side(o) ? own : o; /* 解放した土地は革命側に渡す */ turned(p, was0); if (o === 'BL') { const l = S.lib = S.lib || [0, 0]; l[0]++; if (P[p].city) l[1]++; } const c = P[p].city, sd = side(o); FR = {};
   if (c && c.vp >= 4) { const big = c.vp >= 8; news(sd === 1 ? `${D.NATIONS[o].n}が${P[p].n}を解放` : `旧政権軍が${P[p].n}を奪った`, sd === 1 ? (big ? 'big' : 'win') : (big ? 'big' : 'bad'), p); if (o === 'BL') { polShift(c.vp >= 20 ? 7 : big ? 3 : 1.2); } else if (sd === 2) polShift(-(c.vp >= 20 ? 6 : big ? 2.5 : 1)); else polShift(big ? 1 : .3); if (o === 'BL') { for (const a of S.armies) if (a.gen && D.GENERALS[a.gen].vp && a.divs.some(i => S.divs[i] && S.divs[i].p === p)) polShift(1); } }
 }
 /* 海 */
@@ -341,7 +345,7 @@ function recover() {
   for (const k in S.divs) { const d = S.divs[k], t = supTarget(d); d.sup += clamp(t - d.sup, -.10, .16); const inB = d.p && (S.act[d.p] || (d.path[0] > 0 && S.act[d.path[0]] && S.act[d.path[0]].att.includes(d.id)));
     if (!inB && !d.ret) { const g = genOf(d), st = strOf(d); d.org = Math.min(100 * clamp(.45 + st * .62, .3, 1), d.org + D.AI.rec * (.25 + .75 * d.sup) * (d.path.length ? .45 : 1) * (g && g.org ? 1 + g.org : 1)); if (!d.path.length && d.p) { const e = isBL(d) ? divBns(d).filter(b => b.type === 'eng' && b.str > 60).length : 0; d.dig = Math.min(5, d.dig + .4 + e * .12); } }
     if (d.sup < .1) { d.org = Math.max(0, d.org - 4); if (!isBL(d)) d.men = Math.round(d.men * .985); }
-    if (!isBL(d)) { if (!inB && d.men < d.max && d.sup > .3) d.men = Math.min(d.max, d.men + Math.round(d.max * D.AI.ref * d.sup * (side(d.o) === 2 ? DF().ref : 1))); if (d.men < d.max * .12) { if (side(d.o) === 2) S.foeLoss += 0; kill(d); } } }
+    if (!isBL(d)) { if (!inB && d.men < d.max && d.sup > .3) d.men = Math.min(d.max, d.men + Math.round(d.max * D.AI.ref * d.sup * (side(d.o) === 2 ? DF().ref : 1))); if (d.men < d.max * .12) { fell(d, 0); kill(d); } } }
   for (const k in S.act) { const B = S.act[k]; for (const i of B.att) if (S.divs[i]) flush(S.divs[i], B); for (const d of AT[B.p].slice()) if (!B.att.includes(d.id)) flush(d, B); }
 }
 function schoolDay() {
@@ -357,7 +361,7 @@ function politics() {
   if (p.hid > 300 && rnd() < Math.min(.12, p.hid / 90000)) { const hit = Math.min(26, 5 + p.hid * .0022); polShift(-hit); p.pub = 'full'; p.lock = week() + 26; news(`国務監査委員会が、公表していなかった死者・行方不明${p.hid.toLocaleString()}名を報告`, 'big', 0, `国防委員会の調査で明らかになった。支持率が${hit.toFixed(0)}下がり、26週間は全部公表になる。`); p.hid = 0; }
   if (week() >= p.elect) election();
   if (p.sup < 12) { p.sup = 38; p.lv = Math.max(0, p.lv - 1); S.edu *= .5; news('閣僚長が辞任し、内閣は総辞職した', 'big', 0, '動員レベルは1段下がり、予算は半分になった。'); }
-  S.hist.push(Object.assign({ w: week() }, w)); S.wk = wk0();
+  S.hist.push(Object.assign({ w: week(), v: Math.round(vpShare() * 1000) / 10 }, w)); S.wk = wk0();
 }
 function election() {
   const p = S.pol, Q = p.seats; p.elect = week() + 104; const old = Q.f.lo[0], tgt = clamp(Math.round(old + (p.sup - 52) * 4.5 + rr(-18, 18)), 150, 520), rest = 606 - tgt, w = { k: 14, m: 3 + (52 - Math.min(52, p.sup)) * .12, r: 2.5, z: 1.5, i: .8 }, tot = Object.values(w).reduce((a, x) => a + x, 0); let used = 0; Q.f.lo[0] = tgt; for (const k of ['m', 'r', 'z', 'i']) { Q[k].lo[0] = Math.round(rest * w[k] / tot); used += Q[k].lo[0]; } Q.k.lo[0] = rest - used;
@@ -444,7 +448,7 @@ function armyTurn(a) {
 /* 港のまわりで蜂起が起き、一帯が革命側になる */
 function uprise(p, r, ok, n, nm, calm) {
   const dd = distFrom(p, 0, r), l = []; for (let q = 1; q <= NP; q++) if (dd[q] >= 0 && P[q].nat === 'PR' && ok(q)) l.push(q); S.calm[LM[p]] = S.h + 24 * calm;
-  for (const q of l) { for (const d of AT[q].slice()) if (side(d.o) === 2) { const e = ADJ[q].map(e => e.to).filter(z => !l.includes(z) && P[z].nat === 'PR'); if (e.length) { setP(d, pick(e)); d.path = []; d.mv = 0; d.org = 40; } else kill(d); } if (side(S.ctl[q]) === 2) S.ctl[q] = 'RV'; }
+  for (const q of l) { for (const d of AT[q].slice()) if (side(d.o) === 2) { const e = ADJ[q].map(e => e.to).filter(z => !l.includes(z) && P[z].nat === 'PR'); if (e.length) { setP(d, pick(e)); d.path = []; d.mv = 0; d.org = 40; } else kill(d); } if (side(S.ctl[q]) === 2) { const w = S.ctl[q]; S.ctl[q] = 'RV'; turned(q, w); } }
   FR = {}; const F = l.filter(q => ADJ[q].some(e => hostile(1, e.to))); for (let i = 0; i < n; i++) { const d = mkAI('RV', i % 3 ? 'mil' : 'inf', F.length ? F[i % F.length] : p, nm.replace('%', i + 1)); d.dig = 4; }
 }
 function events() {

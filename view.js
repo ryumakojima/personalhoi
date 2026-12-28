@@ -3,7 +3,7 @@
 (function () {
 const D = DATA, E = ENGINE, M = MAP, P = E.P, NP = E.NP, $ = i => document.getElementById(i);
 const cv = $('map'), g = cv.getContext('2d'), mini = $('mini'), TAU = Math.PI * 2;
-const V = { cam: { x: 1500, y: 1240, z: 1.15 }, sel: new Set(), army: '', mode: null, hover: 0, prov: 0, layer: 'pol', battle: 0, chip: null, S: null, running: false, hits: [], onclick: null, onorder: null, onhover: null, onselect: null };
+const V = { cam: { x: 1500, y: 1240, z: 1.15 }, sel: new Set(), army: '', mode: null, hover: 0, prov: 0, layer: 'pol', battle: 0, chip: null, S: null, running: false, hits: [], past: null, scars: null, onclick: null, onorder: null, onhover: null, onselect: null };
 let W = 0, H = 0, dpr = 1, dirty = true, anim = 0, relief = null, pol = null, polKey = '', polCtl = null, polT = 0, relief2 = null, reliefS = null, sup = null, supKey = '', bordPath = null, frontPath = null, labels = [], img = new Image();
 const rgb = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`, nat = o => D.NATIONS[o], clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
@@ -34,21 +34,21 @@ const sx = x => (x - V.cam.x) * V.cam.z + W / 2, sy = y => (y - V.cam.y) * V.cam
 
 /* ======== 国の色 ======== */
 function repaint(force) {
-  const S = V.S; if (!S) return; const key = S.ctl.join(); if (key === polKey && !force) return; if (!force && V.running && performance.now() - polT < 320) { dirty = true; return; }
-  const ch = []; if (!force && polCtl) for (let p = 1; p <= NP; p++) if (polCtl[p] !== S.ctl[p]) ch.push(p); polKey = key; polT = performance.now(); polCtl = S.ctl.slice();
+  const S = V.S; if (!S) return; const C = V.past ? V.past.ctl : S.ctl, key = C.join(); if (key === polKey && !force) return; if (!force && V.running && !V.past && performance.now() - polT < 320) { dirty = true; return; }
+  const ch = []; if (!force && polCtl) for (let p = 1; p <= NP; p++) if (polCtl[p] !== C[p]) ch.push(p); polKey = key; polT = performance.now(); polCtl = C.slice();
   if (!pol) { pol = document.createElement('canvas'); pol.width = 2048; pol.height = 1024; } const c = pol.getContext('2d'), part = ch.length > 0 && ch.length < 40, m = 34, rs = part ? ch.map(p => [BOX[p][0] - m, BOX[p][1] - m, BOX[p][2] + m, BOX[p][3] + m]) : [], on = new Uint8Array(NP + 1), U = {}, B = {};
   /* 支配が変わった州のまわりだけを塗り直す */
-  for (let p = 1; p <= NP; p++) if (!part || rs.some(r => BOX[p][0] < r[2] + m && BOX[p][2] > r[0] - m && BOX[p][1] < r[3] + m && BOX[p][3] > r[1] - m)) { on[p] = 1; const o = S.ctl[p]; (U[o] = U[o] || new Path2D()).addPath(SHAPE[p]); }
+  for (let p = 1; p <= NP; p++) if (!part || rs.some(r => BOX[p][0] < r[2] + m && BOX[p][2] > r[0] - m && BOX[p][1] < r[3] + m && BOX[p][3] > r[1] - m)) { on[p] = 1; const o = C[p]; (U[o] = U[o] || new Path2D()).addPath(SHAPE[p]); }
   c.setTransform(.5, 0, 0, .5, 0, 0); c.lineJoin = 'round'; c.save(); if (part) { c.beginPath(); for (const r of rs) c.rect(r[0], r[1], r[2] - r[0], r[3] - r[1]); c.clip(); } c.clearRect(0, 0, M.w, M.h);
   bordPath = new Path2D(); frontPath = new Path2D();
-  for (const a of ARC) { const x = a.l && S.ctl[a.l], y = a.r && S.ctl[a.r]; if (x === y) continue; if (x && on[a.l]) lineTo(B[x] = B[x] || new Path2D(), a.p, true); if (y && on[a.r]) lineTo(B[y] = B[y] || new Path2D(), a.p, true); if (x && y) lineTo(nat(x).side && nat(y).side && nat(x).side !== nat(y).side ? frontPath : bordPath, a.p, true); }
+  for (const a of ARC) { const x = a.l && C[a.l], y = a.r && C[a.r]; if (x === y) continue; if (x && on[a.l]) lineTo(B[x] = B[x] || new Path2D(), a.p, true); if (y && on[a.r]) lineTo(B[y] = B[y] || new Path2D(), a.p, true); if (x && y) lineTo(nat(x).side && nat(y).side && nat(x).side !== nat(y).side ? frontPath : bordPath, a.p, true); }
   for (const o in U) { const k = nat(o).col; c.save(); c.clip(U[o]); c.fillStyle = rgb(k, .30); c.fill(U[o]); if (B[o]) for (const [w, a] of [[62, .16], [38, .22], [20, .32], [9, .45]]) { c.strokeStyle = rgb(k, a); c.lineWidth = w; c.stroke(B[o]); } c.restore(); }
   c.restore(); makeLabels(); drawMini(true);
 }
 /* 国名を、支配している広がりに合わせて置く */
 function makeLabels() {
-  labels = []; const S = V.S, seen = new Uint8Array(NP + 1);
-  for (let p = 1; p <= NP; p++) { if (seen[p]) continue; const o = S.ctl[p], q = [p]; seen[p] = 1; let a = 0, mx = 0, my = 0; for (let i = 0; i < q.length; i++) { const u = P[q[i]]; a += u.a; mx += u.x * u.a; my += u.y * u.a; for (const e of E.ADJ[q[i]]) if (!seen[e.to] && S.ctl[e.to] === o) { seen[e.to] = 1; q.push(e.to); } } if (a < 3600) continue; mx /= a; my /= a;
+  labels = []; const C = V.past ? V.past.ctl : V.S.ctl, seen = new Uint8Array(NP + 1);
+  for (let p = 1; p <= NP; p++) { if (seen[p]) continue; const o = C[p], q = [p]; seen[p] = 1; let a = 0, mx = 0, my = 0; for (let i = 0; i < q.length; i++) { const u = P[q[i]]; a += u.a; mx += u.x * u.a; my += u.y * u.a; for (const e of E.ADJ[q[i]]) if (!seen[e.to] && C[e.to] === o) { seen[e.to] = 1; q.push(e.to); } } if (a < 3600) continue; mx /= a; my /= a;
     let xx = 0, yy = 0, xy = 0; for (const i of q) { const u = P[i], dx = u.x - mx, dy = u.y - my; xx += dx * dx * u.a; yy += dy * dy * u.a; xy += dx * dy * u.a; } xx /= a; yy /= a; xy /= a; let th = .5 * Math.atan2(2 * xy, xx - yy); const l1 = Math.sqrt(Math.max(1, xx * Math.cos(th) ** 2 + yy * Math.sin(th) ** 2 + 2 * xy * Math.sin(th) * Math.cos(th))), l2 = Math.sqrt(Math.max(1, xx * Math.sin(th) ** 2 + yy * Math.cos(th) ** 2 - 2 * xy * Math.sin(th) * Math.cos(th))); if (Math.abs(th) > .5) th = clamp(th, -.42, .42); const n = nat(o).n, len = Math.max(l1 * 2.7, 90); labels.push({ t: n, x: mx, y: my, th, fs: clamp(Math.min(len / n.length * .82, l2 * 1.5 + 14), 13, 88), gap: len / n.length }); }
 }
 function supplyPaint() { const k = V.S.h - V.S.h % 24 + ':' + polKey.length; if (k === supKey) return; supKey = k; if (!sup) { sup = document.createElement('canvas'); sup.width = 2048; sup.height = 1024; } const c = sup.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 2048, 1024); c.setTransform(.5, 0, 0, .5, 0, 0); for (let p = 1; p <= NP; p++) if (E.friendly(p)) { const s = E.sup(1, p); c.fillStyle = `hsla(${s < .08 ? 0 : 8 + s * 112},46%,${s < .08 ? 26 : 43}%,.56)`; c.fill(SHAPE[p]); } else if (E.hostile(p)) { c.fillStyle = 'rgba(20,20,20,.35)'; c.fill(SHAPE[p]); } }
@@ -66,7 +66,7 @@ function draw(now) {
   g.strokeStyle = 'rgba(12,16,18,.55)'; g.lineWidth = 1.2 / z; g.stroke(coast); g.strokeStyle = 'rgba(14,14,10,.85)'; g.lineWidth = Math.max(2.2 / z, 1.2); g.stroke(bordPath); g.strokeStyle = 'rgba(12,10,8,.95)'; g.lineWidth = Math.max(4.6 / z, 2); g.stroke(frontPath); g.strokeStyle = 'rgba(236,228,204,.8)'; g.lineWidth = Math.max(1.5 / z, .6); g.stroke(frontPath);
   modeHints(z, now); for (const [p, a, w] of [[V.hover, .10, 1.4], [V.prov, .10, 2.4]]) if (p) { g.fillStyle = `rgba(255,250,230,${a})`; g.fill(SHAPE[p]); g.strokeStyle = 'rgba(255,248,222,.85)'; g.lineWidth = w / z; g.stroke(SHAPE[p]); }
   screen(); V.hits = []; g.textAlign = 'center'; g.textBaseline = 'middle'; seaNames(z); if (z < 1.05) nationNames(z); if (z > .62) regionNames(z);
-  fronts(z, now); cities(z); moves(z, now); counters(z, now); bubbles(z, now); if (V.box) { g.fillStyle = 'rgba(160,200,255,.16)'; g.strokeStyle = '#cfe0ff'; g.lineWidth = 1.2; const b = V.box; g.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); g.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); }
+  if (V.past) { cities(z); pastBattles(z, now); } else { fronts(z, now); cities(z); moves(z, now); if (V.scars) scars(z); counters(z, now); bubbles(z, now); } if (V.box) { g.fillStyle = 'rgba(160,200,255,.16)'; g.strokeStyle = '#cfe0ff'; g.lineWidth = 1.2; const b = V.box; g.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); g.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); }
   drawMini();
 }
 const vis = (x, y, m) => x > -m && y > -m && x < W + m && y < H + m;
@@ -139,6 +139,12 @@ function bubbles(z, now) {
     const pr = clamp((B.pa || 50) * Math.min(3, B.R) / ((B.pa || 50) * Math.min(3, B.R) + (B.pd || 50)), 0, 1), good = B.side === 1 ? pr : 1 - pr, r = bl ? 15 : 10; if (z < .55 && !bl) { g.fillStyle = good > .5 ? '#7fae5c' : '#c9523f'; g.beginPath(); g.arc(x, y, 5, 0, TAU); g.fill(); continue; }
     g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.arc(x + 1, y + 2, r + 2, 0, TAU); g.fill(); g.fillStyle = good > .56 ? '#4f8a3f' : good < .44 ? '#b23a2a' : '#b98a2c'; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.strokeStyle = '#12140e'; g.lineWidth = 3; g.stroke(); g.strokeStyle = '#fff3cf'; g.lineWidth = 2.200; g.beginPath(); g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * good); g.stroke(); if (V.battle === B.p) { g.strokeStyle = '#fff'; g.lineWidth = 1.500; g.beginPath(); g.arc(x, y, r + 5, 0, TAU); g.stroke(); } g.textAlign = 'center'; g.font = F(bl ? 13 : 10, 900); g.fillStyle = '#fff'; g.fillText(Math.round(good * 100), x, y + .5); V.hits.push({ r: [x - r - 3, y - r - 3, r * 2 + 6, r * 2 + 6], k: 'battle', p: B.p }); }
 }
+/* 交差した剣の印 */
+function swords(x, y, r, fill, line) { g.fillStyle = 'rgba(0,0,0,.4)'; g.beginPath(); g.arc(x + 1, y + 1.500, r + 1, 0, TAU); g.fill(); g.fillStyle = fill; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.strokeStyle = '#0d0f0a'; g.lineWidth = 1.200; g.stroke(); const q = r * .56; g.strokeStyle = line; g.lineCap = 'round'; g.lineWidth = Math.max(1.200, r * .17); g.beginPath(); g.moveTo(x - q, y - q); g.lineTo(x + q, y + q); g.moveTo(x + q, y - q); g.lineTo(x - q, y + q); g.moveTo(x - q * 1.050, y + q * .35); g.lineTo(x - q * .35, y + q * 1.050); g.moveTo(x + q * 1.050, y + q * .35); g.lineTo(x + q * .35, y + q * 1.050); g.stroke(); }
+/* 戦跡。終わった戦いを州ごとにまとめて残す。V.scars = [{p, n回数, k戦死, w勝ち}] */
+function scars(z) { for (const q of V.scars) { const c = P[q.p].city, X = sx(P[q.p].city ? c.x : P[q.p].x) + (c ? 0 : 0), Y = sy(c ? c.y : P[q.p].y) + (c ? 26 : 14); if (!vis(X, Y, 40)) continue; const r = clamp(5 + Math.sqrt(q.k) * .55, 6, 19) * clamp(z + .25, .6, 1.150); swords(X, Y, r, q.w ? '#5f6f45' : '#7d3a2d', '#f3e6bf'); if (z > .95) text(q.k ? `戦死${q.k.toLocaleString()}` : `${q.n}回`, X, Y + r + 8, F(10.500), '#f1e2b8'); V.hits.push({ r: [X - r - 2, Y - r - 2, r * 2 + 4, r * 2 + 4], k: 'scar', p: q.p }); } }
+/* 戦史の再生で、その日に続いていた戦い */
+function pastBattles(z, now) { const l = V.past.bt || [], put = []; for (const q of l) { const c = P[q.p].city, X = sx(c ? c.x : P[q.p].x), Y = sy(c ? c.y : P[q.p].y); if (!vis(X, Y, 60)) continue; g.globalAlpha = q.a; const r = 10 + 2 * Math.sin(now / 140 + q.p); swords(X, Y - 16, r, q.w ? '#4f8a3f' : '#b23a2a', '#fff3cf'); if (q.a === 1 && !put.some(u => Math.abs(u[0] - X) < 130 && Math.abs(u[1] - Y) < 18)) { put.push([X, Y]); text(q.n, X, Y - 36, F(12.500), '#fff6da'); } g.globalAlpha = 1; } }
 let miniT = 0; function drawMini(f) { if (!mini || !mini.offsetParent || !relief) return; const n = performance.now(); if (!f && n - miniT < 90) return; miniT = n; const c = mini.getContext('2d'), w = mini.width, h = mini.height; c.drawImage(reliefS, 0, 0, w, h); c.fillStyle = 'rgba(10,14,16,.25)'; c.fillRect(0, 0, w, h); if (pol) c.drawImage(pol, 0, 0, w, h); const k = w / M.w; c.strokeStyle = '#fff'; c.lineWidth = 1.500; c.strokeRect((V.cam.x - W / 2 / V.cam.z) * k, (V.cam.y - H / 2 / V.cam.z) * k, W / V.cam.z * k, H / V.cam.z * k); }
 
 /* ======== カメラ ======== */
@@ -169,7 +175,7 @@ let last = 0; function loop(now) {
   const dt = Math.min(.1, (now - last) / 1000); last = now; if (V.tick && V.S) V.tick(dt, now);
   if (keys.size) { const s = 620 * dt / V.cam.z, k = c => keys.has(c); V.cam.x += ((k('ArrowRight') || k('d')) - (k('ArrowLeft') || k('a'))) * s; V.cam.y += ((k('ArrowDown') || k('s')) - (k('ArrowUp') || k('w'))) * s; fix(); }
   if (fly) { const t = clamp((now - fly.t) / 480, 0, 1), u = t * t * (3 - 2 * t); for (const k of ['x', 'y', 'z']) V.cam[k] = fly.a[k] + (fly.b[k] - fly.a[k]) * u; if (t >= 1) fly = null; fix(); }
-  if (dirty || anim || V.running || V.mode) { dirty = false; anim = 0; draw(now); } requestAnimationFrame(loop);
+  if (dirty || anim || V.running || V.mode || V.past) { dirty = false; anim = 0; draw(now); } requestAnimationFrame(loop);
 }
 V.load = cb => { img.onload = () => { relief = img; const small = (s, w) => { const c = document.createElement('canvas'); c.width = w; c.height = w / 2; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(s, 0, 0, w, w / 2); return c; }; relief2 = small(img, 2048); reliefS = small(small(relief2, 1024), 440); dirty = true; cb && cb(); }; img.onerror = () => { cb && cb(); dirty = true; }; img.src = 'map.webp'; };
 Object.assign(V, { go, zoom, repaint, provAt, spot, mainType, touch: () => { dirty = true; }, start: () => { size(); requestAnimationFrame(loop); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { dirty = true; }); }, mid: () => [W / 2, H / 2], at: p => { const s = spot(p); return [sx(s[0]), sy(s[1])]; } });
