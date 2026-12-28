@@ -90,6 +90,7 @@ const divBns = d => d.regs.flatMap(r => r.bns.map(i => S.bns[i])), isBL = d => !
 const whereBn = bid => { for (const k in S.divs) { const d = S.divs[k]; if (d.regs) for (const r of d.regs) if (r.bns.includes(bid)) return { d, r }; } return null; };
 const bnShort = b => b.nm || `第${b.no}大隊`, bnName = b => { if (b.dead) return b.dead; const w = whereBn(b.id); return b.nm ? b.nm : (w ? w.r.name + ' ' : '') + `第${b.no}大隊`; };
 const hospN = b => { let a = 0; for (const c in b.hosp) a += b.hosp[c]; return a; };
+const tplCap = k => D.TEMPLATES[k].r.reduce((a, [t, n]) => a + T[t].cap * n, 0) + 3;
 const capUsed = () => Object.values(S.bns).reduce((a, b) => a + (b.dead ? 0 : T[b.type].cap), 0), capMax = () => D.CAP0 + Math.floor(S.h / 672) * 2 + D.POL.lv[S.pol.lv].cap;
 const strOf = d => { if (!isBL(d)) return d.men / d.max; let a = 0, b = 0; for (const x of divBns(d)) { a += x.str; b += x.auth; } return b ? a / b : 0; };
 const menOf = d => isBL(d) ? divBns(d).reduce((a, b) => a + b.str, 0) : d.men, maxOf = d => isBL(d) ? divBns(d).reduce((a, b) => a + b.auth, 0) : d.max;
@@ -98,8 +99,9 @@ const widthOf = d => isBL(d) ? Math.max(1, divBns(d).filter(b => T[b.type].fr &&
 function speedOf(d) { if (!isBL(d)) return D.KIND[d.k].sp; let s = 0, n = 0; for (const b of divBns(d)) if (T[b.type].fr && !b.away) { s += T[b.type].sp; n++; } const g = genOf(d); return (n ? s / n : 1) * (g && g.sp ? 1 + g.sp : 1); }
 
 /* ======== 開始 ======== */
-function create(seed) {
-  S = { v: 3, seed: seed | 0, h: 0, nid: 1, ctl: new Array(NP + 1).fill('NA'), divs: {}, bns: {}, armies: [], act: {}, battles: [], hist: [], news: [], ev: 0, pool: D.POOL0, edu: 60, schools: {}, courses: [], over: '', no: 100, cnt: {}, boost: 0, calm: {}, foeLoss: 0, foeEst: 0, cap: 0, wk: null,
+const DF = () => D.DIFF[S.dif === undefined ? 1 : S.dif];
+function create(seed, dif) {
+  S = { v: 3, dif: dif === undefined ? 1 : dif, seed: seed | 0, h: 0, nid: 1, ctl: new Array(NP + 1).fill('NA'), divs: {}, bns: {}, armies: [], act: {}, battles: [], hist: [], news: [], ev: 0, pool: D.POOL0, edu: 60, schools: {}, courses: [], over: '', no: 100, cnt: {}, boost: 0, calm: {}, foeLoss: 0, foeEst: 0, cap: 0, wk: null,
     pol: { sup: 62, lv: 0, pub: 'full', hid: 0, lock: -1, royal: -99, cd: {}, votes: [], elect: 104, sch: 0, wel: 0, seats: {} } };
   for (const k in D.POL.parties) S.pol.seats[k] = { up: D.POL.parties[k].up.slice(), lo: D.POL.parties[k].lo.slice() };
   for (const k of D.SCHOOL0) S.schools[k] = { lv: 1, h: -4380, cls: k === 'off' ? 0 : 11 };
@@ -154,7 +156,7 @@ function bnPow(b, key, terr, cl, sup, g) {
 /* 師団の戦力。o: river 渡河, land 上陸, drop 降下 */
 function divPow(d, key, p, o) {
   const terr = o && o.land ? 'beach' : P[p].t, cl = climate(p), og = .55 + .45 * d.org / 100;
-  if (!isBL(d)) { const K = D.KIND[d.k]; let m = 1 + (K.t[terr] || 0) - (cold(cl) ? .06 : 0); if (S.boost > S.h && side(d.o) === 2) m *= 1.12; return d.men / 900 * d.q * m * (.4 + .6 * d.sup) * og * (o && o.river ? .72 : 1); }
+  if (!isBL(d)) { const K = D.KIND[d.k]; let m = 1 + (K.t[terr] || 0) - (cold(cl) ? .06 : 0); if (side(d.o) === 2) m *= DF().q * (S.boost > S.h ? 1.12 : 1); return d.men / 900 * d.q * m * (.4 + .6 * d.sup) * og * (o && o.river ? .72 : 1); }
   const g = genOf(d); let L = 0, U = 0; for (const b of divBns(d)) { if (b.away || b.str < 1) continue; let x = bnPow(b, key, terr, cl, d.sup, g); if (o && o.river) x *= .72 * (1 + (T[b.type].t.river || 0)); if (o && o.land) x *= b.type === 'mar' ? .95 : .62; if (o && o.drop && b.type === 'para') x *= g && g.drop ? 1.25 : 1; if (key === 'atk' && d.regs.find(r => r.id === d.main && r.bns.includes(b.id))) x *= 1.18; if (T[b.type].fr) L += x; else U += x; }
   const sig = divBns(d).some(b => b.type === 'sig' && b.str > b.auth * .3 && !b.away) ? 1.06 : 1; return (L + Math.min(U * .7, L * .9)) * og * sig * (o && o.land && g && g.land ? 1.25 : 1);
 }
@@ -263,10 +265,10 @@ function closeB(B, w) {
 function hopHours(d, e, retr) { const t = D.TER[P[e.to].t], cl = climate(e.to); let h = e.d * D.HOP * t.mv * (cl === 'mud' || cl === 'tropicRain' ? 1.35 : cl === 'deepwinter' ? 1.35 : cl === 'winter' ? 1.15 : 1) * (e.rv ? 1.2 : 1); let v = speedOf(d); if (v > 1.2 && t.mv > 1.5) v = 1.05; if (e.rail && friendly(side(d.o), e.to)) h *= .45; return h / v / (retr ? 1.7 : 1); }
 function moves() {
   for (const k in S.divs) {
-    const d = S.divs[k]; if (!d) continue; if (d.sea) { voyage(d); continue; } if (d.land) { landing(d); continue; } if (d.drop) { dropping(d); continue; } if (!d.path.length || !d.p) continue;
+    const d = S.divs[k]; if (!d) continue; if (d.wait) d.wait = 0; if (d.sea) { voyage(d); continue; } if (d.land) { landing(d); continue; } if (d.drop) { dropping(d); continue; } if (!d.path.length || !d.p) continue;
     const nx = d.path[0], sd = side(d.o); if (nx < 0) { const port = ports(sd); if (!port.includes(d.p)) { d.path = []; continue; } if (!friendly(sd, -nx)) { d.path = []; if (isBL(d)) news(`${d.name}：行き先の港が敵に取られた`, 'bad', d.p); continue; } d.path.shift(); sail(d, -nx); continue; }
     const e = ADJ[d.p].find(q => q.to === nx); if (!e || side(ctl(nx)) === 0) { d.path = []; continue; }
-    if (!d.ret && foesAt(sd, nx).length) { if (d.cd > S.h) continue; if (d.org < 22) { d.path = []; d.mv = 0; continue; } const B = join(nx, d); if (!B) { continue; } d.mv = Math.min(d.mv + 1, hopHours(d, e) * .8); continue; }
+    if (!d.ret && foesAt(sd, nx).length) { if (d.cd > S.h) continue; if (d.org < 22) { d.path = []; d.mv = 0; continue; } if (d.grp && d.path.length === 1 && S.h - d.grp[1] < 480 && !(S.act[nx] && S.act[nx].side === sd) && Object.values(S.divs).some(x => x.grp && x.grp[0] === d.grp[0] && x.path.length > 1 && x.path[x.path.length - 1] === nx)) { d.wait = 1; continue; } const B = join(nx, d); if (!B) { continue; } d.mv = Math.min(d.mv + 1, hopHours(d, e) * .8); continue; }
     if (S.act[d.p] && S.act[d.p].side !== sd && !d.ret && friendly(sd, nx)) { d.path = []; d.mv = 0; continue; }   // 守っている最中は動けない
     d.mv++; d.dig = 0; if (d.mv >= hopHours(d, e, d.ret)) arrive(d, nx);
   }
@@ -286,7 +288,7 @@ function voyage(d) {
   if (s.t < s.need) return; const to = s.b, sd = side(d.o); d.sea = null;
   if (s.land) { d.land.st = 'fight'; d.land.t = 0; d.p = 0; return; }
   if (hostile(sd, to)) { const q = ports(sd).sort((a, b) => Math.hypot(P[a].x - P[to].x, P[a].y - P[to].y) - Math.hypot(P[b].x - P[to].x, P[b].y - P[to].y))[0]; if (!q) return kill(d); d.sea = { a: to, b: q, t: 0, need: Math.max(24, seaRoute(to, q).len / 9), sunk: 0 }; d.path = []; return; }
-  setP(d, to); d.org = Math.min(d.org, 70); if (isBL(d)) { news(`${d.name}が${P[to].n}に到着`, '', to); for (const b of divBns(d)) if (!b.away) log(b, `${P[to].n}に上陸、到着`); }
+  setP(d, to); d.org = Math.min(d.org, 70); if (!d.path.length) d.man = 0; if (isBL(d)) { news(`${d.name}が${P[to].n}に到着`, '', to); for (const b of divBns(d)) if (!b.away) log(b, `${P[to].n}に上陸、到着`); }
 }
 /* 上陸作戦: 準備 → 航海 → 海岸の戦い */
 function landing(d) {
@@ -330,7 +332,7 @@ function recover() {
   for (const k in S.divs) { const d = S.divs[k], t = supTarget(d); d.sup += clamp(t - d.sup, -.10, .16); const inB = d.p && (S.act[d.p] || (d.path[0] > 0 && S.act[d.path[0]] && S.act[d.path[0]].att.includes(d.id)));
     if (!inB && !d.ret) { const g = genOf(d), st = strOf(d); d.org = Math.min(100 * clamp(.45 + st * .62, .3, 1), d.org + D.AI.rec * (.25 + .75 * d.sup) * (d.path.length ? .45 : 1) * (g && g.org ? 1 + g.org : 1)); if (!d.path.length && d.p) { const e = isBL(d) ? divBns(d).filter(b => b.type === 'eng' && b.str > 60).length : 0; d.dig = Math.min(5, d.dig + .4 + e * .12); } }
     if (d.sup < .1) { d.org = Math.max(0, d.org - 4); if (!isBL(d)) d.men = Math.round(d.men * .985); }
-    if (!isBL(d)) { if (!inB && d.men < d.max && d.sup > .3) d.men = Math.min(d.max, d.men + Math.round(d.max * D.AI.ref * d.sup)); if (d.men < d.max * .12) { if (side(d.o) === 2) S.foeLoss += 0; kill(d); } } }
+    if (!isBL(d)) { if (!inB && d.men < d.max && d.sup > .3) d.men = Math.min(d.max, d.men + Math.round(d.max * D.AI.ref * d.sup * (side(d.o) === 2 ? DF().ref : 1))); if (d.men < d.max * .12) { if (side(d.o) === 2) S.foeLoss += 0; kill(d); } } }
   for (const k in S.act) { const B = S.act[k]; for (const i of B.att) if (S.divs[i]) flush(S.divs[i], B); for (const d of AT[B.p].slice()) if (!B.att.includes(d.id)) flush(d, B); }
 }
 function schoolDay() {
@@ -411,7 +413,7 @@ function shift2() { const L = {}; for (const k in S.divs) { const d = S.divs[k];
 /* 旧政権と革命側の新しい師団 */
 function recruit() {
   const vp = { 1: 0, 2: 0 }; for (const p of VPALL) vp[side(S.ctl[p.id])] += p.city.vp; const n = { 1: 0, 2: 0 }; for (const k in S.divs) { const d = S.divs[k]; if (!isBL(d) && d.k !== 'gar') n[side(d.o)]++; }
-  const cap2 = D.AI.cap2[0] + vp[2] * D.AI.cap2[1], cap1 = D.AI.cap1[0] + vp[1] * D.AI.cap1[1]; for (let i = 0; i < 3; i++) if (n[2] < cap2 && rnd() < .85) { const c = VPALL.filter(p => S.ctl[p.id] === 'RG' && p.city.sz >= 2 && !foesAt(2, p.id).length && SUP[2][p.id] > .3); if (!c.length) break; const p = pick(c), k = rnd() < .16 ? 'arm' : rnd() < .15 ? 'mtn' : 'inf'; S.no++; const d = mkAI('RG', k, p.id, `第${S.no}プリャーリ${D.KIND[k].n}師団`, .55); d.org = 45; n[2]++; }
+  const cap2 = (D.AI.cap2[0] + vp[2] * D.AI.cap2[1]) * DF().cap, cap1 = D.AI.cap1[0] + vp[1] * D.AI.cap1[1]; for (let i = 0; i < 3; i++) if (n[2] < cap2 && rnd() < .85) { const c = VPALL.filter(p => S.ctl[p.id] === 'RG' && p.city.sz >= 2 && !foesAt(2, p.id).length && SUP[2][p.id] > .3); if (!c.length) break; const p = pick(c), k = rnd() < .16 ? 'arm' : rnd() < .15 ? 'mtn' : 'inf'; S.no++; const d = mkAI('RG', k, p.id, `第${S.no}プリャーリ${D.KIND[k].n}師団`, .55); d.org = 45; n[2]++; }
   for (let i = 0; i < 2; i++) if (n[1] < cap1 && rnd() < .8) { const c = VPALL.filter(p => friendly(1, p.id) && !foesAt(1, p.id).length && SUP[1][p.id] > .3); if (!c.length) break; const p = pick(c); S.cnt.rv = (S.cnt.rv || 14) + 1; const d = mkAI('RV', rnd() < .3 + S.h / 90000 ? 'inf' : 'mil', p.id, `市民革命団 第${S.cnt.rv}師団`, .55); d.org = 45; n[1]++; }
 }
 /* 軍: 前線を割り当てられた師団を並べ、実行中なら目標へ攻める */
@@ -423,6 +425,8 @@ function segment(a) {
 function armyTurn(a) {
   a.divs = a.divs.filter(i => S.divs[i]); if (!a.front) return; const lm = LM[a.front]; if (a.goal && friendly(1, a.goal)) { if (a.exec) news(`${a.name}が目標の${P[a.goal].n}に到達`, 'win', a.goal); a.front = a.goal; a.goal = 0; a.exec = 0; }
   const seg = segment(a); if (!seg.length) { a.exec = 0; return; } if (a.exec) { const c = seg[0]; a.front = c; }
+  for (const i of a.divs) { const d = S.divs[i]; if (d.man && !d.path.length && d.p) d.man = 0;   // 海の向こうにいる師団は、7割そろったら前線に近い港へ船で送る
+    if (d.p && LM[d.p] !== lm && !d.path.length && !d.land && !d.drop && !S.act[d.p] && d.org > 50 && strOf(d) > .7) { const dA = distFrom(a.front, 0), q = ports(1).filter(p => LM[p] === lm && dA[p] >= 0).sort((x, y) => dA[x] - dA[y])[0], r = q && route(d.p, q, 1); if (r) { d.path = r; d.mv = 0; } } }
   const ds = a.divs.map(i => S.divs[i]).filter(d => d.p && LM[d.p] === lm && !d.man && !d.land && !d.drop && !d.sea); let gd = null; if (a.exec && a.goal && LM[a.goal] === lm) { gd = distFrom(a.goal, 0); seg.minD = Math.min(...seg.map(f => gd[f])); }
   spread(1, ds, seg, gd); if (a.exec) { const thr = a.mode === 'care' ? 1.55 : a.mode === 'push' ? .85 : 1.15, lim = gd ? seg.minD + 2 : 99; strike(1, ds, thr, (q, f) => !gd || gd[q] < gd[f] || (gd[q] <= gd[f] && gd[q] <= lim) || SUP[2][q] < .05, a.mode === 'push' ? 6 : 4); }
 }
@@ -463,7 +467,7 @@ function tick(st) {
 /* ======== プレイヤーの操作。文字列を返したら失敗の理由 ======== */
 const dv = i => S.divs[i], blk = d => !d ? '師団がない' : d.sea ? '航海中' : d.ret ? '退却中' : d.land && d.land.st !== 'prep' ? '上陸中' : d.drop && d.drop.st !== 'prep' ? '降下中' : '';
 const ops = {
-  move(st, ids, p) { S = st; let ok = 0, er = ''; for (const i of ids) { const d = dv(i), b = blk(d); if (b) { er = b; continue; } if (side(S.ctl[p]) === 0) { er = '中立国には入れない'; continue; } const r = route(d.p, p, 1); if (!r) { er = '道がない。味方の港がなければ上陸作戦を使う'; continue; } d.land = d.drop = null; d.path = r; d.mv = 0; d.man = 1; ok++; } return ok ? undefined : er || '師団を選ぶ'; },
+  move(st, ids, p) { S = st; let ok = 0, er = ''; for (const i of ids) { const d = dv(i), b = blk(d); if (b) { er = b; continue; } if (side(S.ctl[p]) === 0) { er = '中立国には入れない'; continue; } const r = route(d.p, p, 1); if (!r) { er = '道がない。味方の港がなければ上陸作戦を使う'; continue; } d.land = d.drop = null; d.path = r; d.mv = 0; d.man = 1; d.grp = hostile(1, p) && ids.length > 1 ? [ids[0] + ':' + S.h, S.h] : 0; ok++; } return ok ? undefined : er || '師団を選ぶ'; },
   stop(st, ids) { S = st; for (const i of ids) { const d = dv(i); if (d && !blk(d)) { d.path = []; d.mv = 0; d.man = 0; d.land = d.drop = null; } } },
   army(st, ids, gen) { S = st; if (S.armies.length >= 7) return '軍は7つまで'; const ds = ids.map(dv).filter(d => d && isBL(d)); if (!ds.length) return '師団を選ぶ'; const g = gen && !S.armies.some(a => a.gen === gen) ? gen : freeGens()[0] || ''; S.cnt.army = (S.cnt.army || 0) + 1; const col = D.ARMY_COL.findIndex((c, i) => !S.armies.some(a => a.col === i)); const a = { id: id(), name: `第${S.cnt.army}派遣軍`, gen: g, col, divs: [], front: 0, goal: 0, exec: 0, mode: 'norm', seg: [] }; S.armies.push(a); this.assign(S, ids, a.id); },
   assign(st, ids, aid) { S = st; for (const i of ids) { const d = dv(i); if (!d || !isBL(d)) continue; for (const a of S.armies) a.divs = a.divs.filter(x => x !== i); d.army = aid || ''; if (aid) S.armies.find(a => a.id === aid).divs.push(i); } S.armies = S.armies.filter(a => a.divs.length || a.id === aid); },
@@ -479,7 +483,7 @@ const ops = {
   repl(st, i, v) { S = st; dv(i).repl = v; }, main(st, i, r) { S = st; dv(i).main = r; },
   addBn(st, did, rid, ty) { S = st; if (T[ty].school) return `${T[ty].n}は入校して養成する`; if (capUsed() + T[ty].cap > capMax()) return '編成枠が足りない'; const d = dv(did), r = d.regs.find(x => x.id === rid); if (r.bns.length >= 6) return '1個連隊は6個大隊まで'; const no = Math.max(0, ...r.bns.map(i => S.bns[i].no)) + 1, b = mkBn(ty, no, r.name.endsWith('直轄') ? `${d.name.replace(/^第?\d*名誉/, '').slice(0, 9)}${T[ty].n}大隊${no}` : ''); r.bns.push(b.id); log(b, `${d.name}で新設`); },
   addReg(st, did, ty) { S = st; if (T[ty].school) return `${T[ty].n}は入校して養成する`; if (capUsed() + T[ty].cap > capMax()) return '編成枠が足りない'; const d = dv(did); if (d.regs.length >= 7) return '1個師団は7個連隊まで'; const r = { id: id(), name: `第${++S.no}${T[ty].n.replace('兵', '')}連隊`, bns: [] }; d.regs.splice(d.regs.length - 1, 0, r); const b = mkBn(ty, 1); r.bns.push(b.id); log(b, `${d.name}で新設`); },
-  addDiv(st, tpl, name) { S = st; const TP = D.TEMPLATES[tpl], need = TP.r.reduce((a, [t, n]) => a + T[t].cap * n, 0) + 3; if (capUsed() + need > capMax()) return `編成枠が足りない（必要${need}、残り${capMax() - capUsed()}）`; const no = ++S.no, nm = name || `第${no}${TP.n}`, d = mkDiv([nm, [...TP.r.map(([t, n], i) => [t === 'art' ? '師団砲火支援連隊' : `第${no * 3 + i}${T[t].n.replace('兵', '')}連隊`, t, n]), ['師団直轄', '*', [['eng', `第${no}工兵大隊`], ['sup', `第${no}兵站大隊`], ['med', `第${no}医務大隊`]]]]], PN['アゼミナ'], 0); d.org = 20; news(`${d.name}をアゼミナで新設`, 'win', d.p, '補充兵で埋まるまで待ってから、船で送る。'); },
+  addDiv(st, tpl, name) { S = st; const TP = D.TEMPLATES[tpl], need = tplCap(tpl); if (capUsed() + need > capMax()) return `編成枠が足りない（必要${need}、残り${capMax() - capUsed()}）`; const no = ++S.no, nm = name || `第${no}${TP.n}`, d = mkDiv([nm, [...TP.r.map(([t, n], i) => [t === 'art' ? '師団砲火支援連隊' : `第${no * 3 + i}${T[t].n.replace('兵', '')}連隊`, t, n]), ['師団直轄', '*', [['eng', `第${no}工兵大隊`], ['sup', `第${no}兵站大隊`], ['med', `第${no}医務大隊`]]]]], PN['アゼミナ'], 0); d.org = 20; news(`${d.name}をアゼミナで新設`, 'win', d.p, '補充兵で埋まるまで待ってから、船で送る。'); },
   merge(st, a, b) { S = st; const x = S.bns[a], y = S.bns[b]; if (!x || !y || a === b) return '相手の大隊を選ぶ'; if (x.type !== y.type) return '同じ兵種どうしでないと統合できない'; if (x.away || y.away) return '入校中は統合できない'; const wx = whereBn(a), wy = whereBn(b); if (wx.d !== wy.d) return '同じ師団の大隊どうしで行う'; const nx = bnName(x), ny = bnName(y), n = y.str; x.exp = (x.exp * x.str + y.exp * n) / Math.max(1, x.str + n); x.str += n; x.t.tin += n; y.t.tout += n; y.str = 0; const ov = Math.max(0, x.str - x.auth); x.str -= ov; x.t.tout += ov; S.pool += ov; log(x, `${ny}の残存${n}名を編入${ov ? `。定員を超えた${ov}名は補充隊へ` : ''}`); log(y, `${nx}に統合され解隊`); bury(y, ny, wy); news(`${ny}を${nx}に統合`); },
   disband(st, a) { S = st; const x = S.bns[a], w = whereBn(a); if (x.away) return '入校中は解隊できない'; const nm = bnName(x); S.pool += x.str; x.t.tout += x.str; log(x, `解隊。残存${x.str}名は補充隊へ`); x.str = 0; bury(x, nm, w); news(`${nm}を解隊`); },
   transfer(st, a, rid) { S = st; const x = S.bns[a], w = whereBn(a); let D2, R2; for (const k in S.divs) { const d = S.divs[k]; if (d.regs) for (const r of d.regs) if (r.id === rid) { D2 = d; R2 = r; } } if (!R2 || R2 === w.r) return '移す先を選ぶ'; if (D2 !== w.d && (!D2.p || D2.p !== w.d.p)) return '同じ州にいる師団の間でだけ移せる'; const nm = bnName(x); w.r.bns.splice(w.r.bns.indexOf(a), 1); R2.bns.push(a); if (!x.nm) x.no = Math.max(0, ...R2.bns.filter(i => i !== a).map(i => S.bns[i].no)) + 1; tidy(w.d); log(x, `${nm}から${D2.name} ${bnName(x)}へ転属`); },
@@ -504,7 +508,7 @@ const totals = () => Object.values(S.bns).reduce((a, b) => { for (const k of ['r
 function use(st) { S = st; index(); AT.s = S; FR = {}; daily0(); return S; }
 const vpShare = () => VPALL.reduce((a, p) => a + (friendly(1, p.id) ? p.city.vp : 0), 0) / VPTOT;
 
-root.ENGINE = { create, tick, use, ops, P, ADJ, LM, NP, PN, side, balance, totals, divBns, isBL, whereBn, bnShort, bnName, hospN, capUsed, capMax, climate, temp, jdate, dateOf, hoursAt, sumPart, RES, billBlock, week, strOf, menOf, maxOf, widthOf, speedOf, divPow, rate, odds, armyOf, genOf, freeGens, segment, seaRoute, route, frontProv, foesAt, hopHours, enrollBlock, dropBlock, vpShare, ports, distFrom, medLevel,
+root.ENGINE = { create, tick, use, ops, P, ADJ, LM, NP, PN, side, balance, totals, divBns, isBL, whereBn, bnShort, bnName, hospN, capUsed, capMax, tplCap, climate, temp, jdate, dateOf, hoursAt, sumPart, RES, billBlock, week, strOf, menOf, maxOf, widthOf, speedOf, divPow, rate, odds, armyOf, genOf, freeGens, segment, seaRoute, route, frontProv, foesAt, hopHours, enrollBlock, dropBlock, vpShare, ports, distFrom, medLevel,
   at: p => AT[p] || [], sup: (sd, p) => SUP[sd] ? SUP[sd][p] : 0, vis: p => !VIS || VIS[p], hostile: p => hostile(1, p), friendly: p => friendly(1, p), nation: p => S.ctl[p] };
 if (typeof module !== 'undefined') module.exports = root.ENGINE;
 })(typeof window !== 'undefined' ? window : globalThis);

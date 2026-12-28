@@ -1,6 +1,6 @@
-/* node test.js [回数] [--log] : 自動で最後まで遊び、人数の収支・勝敗・日程を見る
+/* node test.js [回数] [--log] [--dif=0〜2] [--passive] : 自動で最後まで遊び、人数の収支・勝敗・日程を見る
    bot: 前線を割り当て、近い都市を順に目標にして攻める。大陸が片づいたら船で次へ向かう */
-const E = require('./engine.js'), D = require('./data.js'), O = E.ops, args = process.argv.slice(2), N = +(args.find(a => /^\d+$/.test(a)) || 3), LOG = args.includes('--log'), PASS = args.includes('--passive');
+const E = require('./engine.js'), D = require('./data.js'), O = E.ops, args = process.argv.slice(2), N = +(args.find(a => /^\d+$/.test(a)) || 3), LOG = args.includes('--log'), PASS = args.includes('--passive'), DIF = +((args.find(a => a.startsWith('--dif=')) || '--dif=1').slice(6));
 if (process.env.AI) Object.assign(D.AI, JSON.parse(process.env.AI));
 let bad = 0; const fail = (...a) => { if (bad++ < 8) console.log('NG', ...a); };
 function check(S) {
@@ -27,7 +27,7 @@ function bot(S) {
   });
 }
 for (let s = 1; s <= N; s++) {
-  const S = E.create(s * 7919), t0 = Date.now(), tl = [];
+  const S = E.create(s * 7919, DIF), t0 = Date.now(), tl = [];
   while (!S.over) { E.tick(S); if (S.h % 72 === 0) { if (!PASS) bot(S); check(S); } if (S.h % (24 * 90) === 0) { const c = {}; for (const k in S.divs) { const d = S.divs[k]; c[d.o] = (c[d.o] || 0) + 1; } tl.push(`${E.jdate(S.h)} 解放${(E.vpShare() * 100).toFixed(0)}% ${JSON.stringify(c).replace(/"/g, '')} 支持${S.pol.sup.toFixed(0)} L${S.pol.lv} 補${S.pool} 予${S.edu.toFixed(0)} 枠${E.capUsed()}/${E.capMax()}`); } }
   check(S); const t = E.totals(S); if (LOG) console.log(tl.join('\n'));
   console.log(`#${s} ${S.over} ${E.jdate(S.h)} 解放${(E.vpShare() * 100).toFixed(0)}% 戦死${t.kia} 戦傷${t.wia} 不明${t.mia} 戦病${t.sick} 戦傷死${t.dow} 戦病死${t.dsick} 詳報${S.battles.length} 敵損害${S.foeLoss}（推定${S.foeEst}） ${Math.round(JSON.stringify(S).length / 1024)}KB ${((Date.now() - t0) / 1000).toFixed(1)}秒`);
