@@ -1,0 +1,47 @@
+/* 共通の色: own=自軍の青 / foe=敵の赤（作戦図の色鉛筆） */
+:root{color-scheme:light dark;--bg:light-dark(#d8d2b8,#1b1d16);--panel:light-dark(#f7f4e8,#272a20);--ink:light-dark(#20231a,#ece8d6);--sub:light-dark(#5b5a48,#b3ae97);--line:light-dark(#b9b294,#454938);
+--own:light-dark(#1c4c9c,#7fabf2);--ownbg:light-dark(#c9d6ec,#24365a);--foe:light-dark(#b8241a,#f0776b);--foebg:light-dark(#efc9c1,#54241f);--head:#2c3323;--gold:#e8c34a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New","Hiragino Sans","Yu Gothic",sans-serif;overflow-x:clip}
+h1,h2,h3,h4,p{margin:0}h2{font-size:26px;line-height:1.25;font-weight:900}h3{font-size:18px;font-weight:900;line-height:1.35}
+button,select,input{font:inherit;color:inherit;min-height:44px;border:1px solid var(--line);background:var(--panel);border-radius:4px;padding:6px 12px;max-width:100%}
+button{cursor:pointer;font-weight:700}button:hover:not(:disabled){border-color:var(--own)}button:disabled{opacity:.5;cursor:default}
+button.go{background:var(--gold);color:#20231a;border-color:var(--gold)}button.lnk{border:0;background:none;padding:2px 0;min-height:32px;color:var(--own);text-align:left;text-decoration:underline;text-underline-offset:3px}
+:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.scroll{overflow-x:auto}.sub{color:var(--sub);font-size:14px}.num{font-variant-numeric:tabular-nums}.bad{color:var(--foe)}.own{color:var(--own)}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}th:first-child,td:first-child{text-align:left}thead th{color:var(--sub);font-weight:700}
+tr.grp td{font-weight:900;background:color-mix(in srgb,var(--line) 35%,transparent)}
+.wrap{max-width:1240px;margin:auto;padding:0 16px}.panel{background:var(--panel);border-radius:6px;padding:16px;margin-bottom:16px}.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.sp{flex:1}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr))}
+.bar{height:14px;background:color-mix(in srgb,var(--line) 50%,transparent);border-radius:2px;overflow:hidden;display:flex}.bar i{display:block;height:100%;background:var(--own)}.bar i.f{background:var(--foe)}
+@media(max-width:600px){table{font-size:13px}.scroll td:first-child,.scroll th:first-child{position:sticky;left:0;background:var(--panel);max-width:42vw;white-space:normal}h2{font-size:22px}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+/* 上部 */
+header{background:var(--head);color:#f1edda;position:sticky;top:0;z-index:5}header .wrap{padding-top:10px}
+header h1{font-size:17px;font-weight:900}header .date{font-size:24px;font-weight:900;line-height:1.1}header button{background:#434b36;border-color:#5d674c;color:#f1edda}header button.go{background:var(--gold);color:#20231a;border-color:var(--gold)}
+.facts{display:flex;flex-wrap:wrap;gap:2px 18px;font-size:14px;padding:8px 0;color:#d5d0b8}.facts b{color:#fff;font-variant-numeric:tabular-nums}
+nav{display:flex;gap:4px;overflow-x:auto}nav button{flex:none;border-radius:4px 4px 0 0;border:0;background:none;color:#d5d0b8}nav button[aria-current=true]{background:var(--bg);color:var(--ink)}
+main.wrap{padding-top:18px;padding-bottom:60px}
+@media(max-width:600px){header .wrap{padding-top:6px}header .row{flex-wrap:nowrap}header .row button{padding:6px 9px;flex:none}header .date{font-size:19px}header h1{font-size:14px}.facts{flex-wrap:nowrap;overflow-x:auto;gap:14px;font-size:13px;padding:5px 0}.facts span{flex:none}}
+/* 戦線 */
+.front{padding:0;overflow:hidden}.front>div{padding:12px 16px 16px}.front svg{display:block;width:100%;height:auto}.divs{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,350px),1fr));margin-top:12px}
+.dv{border:1px solid var(--line);border-radius:4px;padding:10px 12px}.dv select{width:100%}.two{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.two label{font-size:13px;color:var(--sub)}
+.syms{display:flex;flex-wrap:wrap;gap:3px;margin:6px 0}
+/* 兵科記号: 塗りの高さが充足率 */
+.sym{position:relative;width:34px;height:26px;border:2px solid var(--own);background:var(--panel);padding:0;min-height:0;border-radius:0;overflow:hidden;font-size:13px;line-height:20px;font-weight:900;text-align:center;color:var(--ink)}
+.sym i{position:absolute;inset:auto 0 0 0;background:var(--ownbg)}.sym span{position:relative}.sym.low{border-color:var(--foe)}.sym.low i{background:var(--foebg)}.sym.aw{border-style:dashed;opacity:.6}
+.oob{display:grid;gap:14px}.reg{border-top:2px solid var(--ink);padding-top:8px}.bns{display:grid;gap:8px;grid-template-columns:repeat(auto-fill,minmax(min(100%,205px),1fr));margin-top:8px}
+.bn{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;text-align:left;font-weight:400;font-size:14px;line-height:1.4;align-content:start}.bn b{font-size:15px}.bn .sym{grid-row:span 2;width:44px;height:34px;line-height:28px}
+.news{list-style:none;margin:0;padding:0;max-height:420px;overflow-y:auto}.news li{padding:7px 0;border-bottom:1px solid var(--line);font-size:15px}.news time{color:var(--sub);font-size:13px;margin-right:8px}.news .big,.news .hon{font-weight:900}.news .bad{color:var(--foe)}.news .win{color:var(--own)}
+/* 詳報 */
+.rep{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}@media(min-width:900px){.rep{grid-template-columns:270px minmax(0,1fr)}}.list{display:grid;gap:6px;align-content:start;max-height:70vh;overflow-y:auto}.list button{text-align:left;font-weight:400;line-height:1.35}.list button[aria-current=true]{background:var(--ownbg);border-color:var(--own)}
+.big4{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;margin:14px 0}.big4 b{display:block;font-size:30px;line-height:1.1;font-weight:900;font-variant-numeric:tabular-nums}
+.cz{display:grid;grid-template-columns:minmax(0,11em) minmax(0,1fr) 7.5em;gap:4px 10px;align-items:center;font-size:14px}.cz span:nth-child(3n){text-align:right;font-variant-numeric:tabular-nums}
+.sec{margin-top:20px}.sec h3{margin-bottom:8px}
+dialog{border:0;border-radius:6px;background:var(--panel);color:var(--ink);padding:20px;width:min(720px,calc(100vw - 24px));max-height:88vh;overflow-y:auto}dialog::backdrop{background:#000a}
+.log{list-style:none;padding:0;margin:0}.log li{display:grid;grid-template-columns:8.5em 1fr;gap:8px;padding:5px 0;border-bottom:1px solid var(--line);font-size:14px}.log time{color:var(--sub)}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:4px;font-weight:700;z-index:20;max-width:92vw}#toast:empty{display:none}
+.seats{display:flex;height:34px;border-radius:3px;overflow:hidden;margin:4px 0}.seats i{display:grid;place-items:center;font-style:normal;font-size:13px;font-weight:700;color:#fff;overflow:hidden;white-space:nowrap}
+/* 開始画面 */
+.start{background:#2c3323;color:#f1edda;border-radius:6px;overflow:hidden}.start svg{display:block;width:100%;height:auto}.start>div{padding:20px 24px 26px}.start h2{font-size:clamp(32px,5vw,50px);line-height:1.05}.start p{max-width:62ch;margin:10px 0 16px}.start .row button{background:#434b36;border-color:#5d674c;color:#f1edda}.start .row button.go{background:var(--gold);color:#20231a}
