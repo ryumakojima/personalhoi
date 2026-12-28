@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8">
+<title>戦史編纂室</title>
+<meta name="claude:search" content="地図の上で師団を動かす、ブラウザの戦略シミュレーションゲーム。前線を割り当て、攻勢の矢印を引き、時間を進めて戦う。大隊ごとの戦死、戦傷、病気が戦闘詳報と部隊史に残る。師団の編制、兵学校、国会の採決もある。暗いオリーブ色の司令部の画面に、立体感のある惑星の地図。グランドストラテジー、HoI4風、オーダーオブバトル。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@600;800&family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap">
+<link rel="stylesheet" href="style.css"></head><body>
+<canvas id="map" aria-label="惑星の地図" tabindex="0"></canvas>
+<header id="top" hidden></header>
+<div id="hint" role="status" hidden></div>
+<aside id="left" hidden aria-label="選んだ部隊"></aside>
+<aside id="right" hidden aria-label="戦いと知らせ"></aside>
+<section id="battle" hidden aria-label="戦い"></section>
+<div id="bottom" hidden><div id="orders"></div><div id="cards"></div></div>
+<div id="corner" hidden><div id="layers"></div><canvas id="mini" width="440" height="220" aria-label="全体図"></canvas></div>
+<section id="big" class="sheet" hidden></section>
+<div id="tip" hidden></div><div id="chip" hidden></div>
+<dialog id="pop"></dialog><div id="toast" role="status"></div>
+<main id="start"><p>地図を読み込んでいる</p></main>
+<script src="data.js"></script><script src="map.js"></script><script src="engine.js"></script><script src="art.js"></script><script src="view.js"></script><script src="ui.js"></script>
+</body></html>

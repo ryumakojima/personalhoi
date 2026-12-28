@@ -158,6 +158,8 @@ function divPow(d, key, p, o) {
   const g = genOf(d); let L = 0, U = 0; for (const b of divBns(d)) { if (b.away || b.str < 1) continue; let x = bnPow(b, key, terr, cl, d.sup, g); if (o && o.river) x *= .72 * (1 + (T[b.type].t.river || 0)); if (o && o.land) x *= b.type === 'mar' ? .95 : .62; if (o && o.drop && b.type === 'para') x *= g && g.drop ? 1.25 : 1; if (key === 'atk' && d.regs.find(r => r.id === d.main && r.bns.includes(b.id))) x *= 1.18; if (T[b.type].fr) L += x; else U += x; }
   const sig = divBns(d).some(b => b.type === 'sig' && b.str > b.auth * .3 && !b.away) ? 1.06 : 1; return (L + Math.min(U * .7, L * .9)) * og * sig * (o && o.land && g && g.land ? 1.25 : 1);
 }
+/* 編制画面で見せる師団の力。補給と組織率が満ちているときの値 */
+function rate(d, key, terr, cl) { const g = genOf(d); let L = 0, U = 0; for (const b of divBns(d)) { if (b.away || b.str < 1) continue; let x = bnPow(b, key, terr, cl || 'temperate', 1, g); if (terr === 'beach') x *= b.type === 'mar' ? .95 : .62; if (T[b.type].fr) L += x; else U += x; } return L + Math.min(U * .7, L * .9); }
 /* 追い詰められた側ほど粘る。残りの勝利点の割合で決まる */
 function lastStand(sd) { const v = S.vp1 === undefined ? .1 : S.vp1; return sd === 1 ? D.AI.last1 * clamp(1 - v / .22, 0, 1) : D.AI.last2 * clamp((v - .35) / .45, 0, 1); }
 function digMul(d, atts) { let k = 1; for (const a of atts) { const g = genOf(a); if (g && g.dig) k = Math.min(k, 1 - g.dig); if (isBL(a)) { const n = divBns(a).filter(b => b.type === 'sof' && b.str > 50).length; if (n) k = Math.min(k, 1 - Math.min(.5, n * .15)); } } return (1 + d.dig * .06 * k) * (1 + lastStand(side(d.o)) * (P[d.p] && P[d.p].nat === 'PR' ? 1 : 0)); }
@@ -502,7 +504,7 @@ const totals = () => Object.values(S.bns).reduce((a, b) => { for (const k of ['r
 function use(st) { S = st; index(); AT.s = S; FR = {}; daily0(); return S; }
 const vpShare = () => VPALL.reduce((a, p) => a + (friendly(1, p.id) ? p.city.vp : 0), 0) / VPTOT;
 
-root.ENGINE = { create, tick, use, ops, P, ADJ, LM, NP, PN, side, balance, totals, divBns, isBL, whereBn, bnShort, bnName, hospN, capUsed, capMax, climate, temp, jdate, dateOf, hoursAt, sumPart, RES, billBlock, week, strOf, menOf, maxOf, widthOf, speedOf, divPow, odds, armyOf, genOf, freeGens, segment, seaRoute, route, frontProv, foesAt, hopHours, enrollBlock, dropBlock, vpShare, ports, distFrom, medLevel,
+root.ENGINE = { create, tick, use, ops, P, ADJ, LM, NP, PN, side, balance, totals, divBns, isBL, whereBn, bnShort, bnName, hospN, capUsed, capMax, climate, temp, jdate, dateOf, hoursAt, sumPart, RES, billBlock, week, strOf, menOf, maxOf, widthOf, speedOf, divPow, rate, odds, armyOf, genOf, freeGens, segment, seaRoute, route, frontProv, foesAt, hopHours, enrollBlock, dropBlock, vpShare, ports, distFrom, medLevel,
   at: p => AT[p] || [], sup: (sd, p) => SUP[sd] ? SUP[sd][p] : 0, vis: p => !VIS || VIS[p], hostile: p => hostile(1, p), friendly: p => friendly(1, p), nation: p => S.ctl[p] };
 if (typeof module !== 'undefined') module.exports = root.ENGINE;
 })(typeof window !== 'undefined' ? window : globalThis);
