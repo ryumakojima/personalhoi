@@ -1,0 +1,35 @@
+/* node test.js [回数] [--log] : 自動で最後まで遊び、人数の収支・勝敗・日程を見る
+   bot: 前線を割り当て、近い都市を順に目標にして攻める。大陸が片づいたら船で次へ向かう */
+const E = require('./engine.js'), D = require('./data.js'), O = E.ops, args = process.argv.slice(2), N = +(args.find(a => /^\d+$/.test(a)) || 3), LOG = args.includes('--log'), PASS = args.includes('--passive');
+if (process.env.AI) Object.assign(D.AI, JSON.parse(process.env.AI));
+let bad = 0; const fail = (...a) => { if (bad++ < 8) console.log('NG', ...a); };
+function check(S) {
+  for (const i in S.bns) { const b = S.bns[i]; if (E.balance(b) || b.str < 0 || !Number.isFinite(b.exp + b.mor + b.str)) fail('人数の収支', E.jdate(S.h), E.bnName(b), E.balance(b)); }
+  for (const k in S.divs) { const d = S.divs[k]; if (!Number.isFinite(d.org + d.sup + (d.men || 0)) || (!d.p && !d.sea && !d.land && !d.drop)) fail('師団の状態', d.name, JSON.stringify({ p: d.p, org: d.org, sup: d.sup, path: d.path })); if (d.p && E.at(d.p).filter(x => x === d).length !== 1) fail('位置の索引', d.name); }
+  for (const B of S.battles) if (B.end !== null && !B.ok) { B.ok = 1; for (const p of Object.values(B.part)) { let w = 0, k = 0; for (const c in p.c) if (D.CAUSES[c].k === 'w') w += p.c[c]; for (const c in p.k) k += p.k[c]; if (w !== p.wia || k !== p.kia) fail('詳報の合計', B.name); } }
+}
+function bot(S) {
+  const bl = Object.values(S.divs).filter(E.isBL), lmE = p => E.LM[p], cities = E.P.slice(1).filter(p => p.nat === 'PR' && p.city && E.hostile(p.id));
+  for (const k of ['sch', 'bud', 'wel', 'mem']) if (!E.billBlock(k)) O.bill(S, k); if (S.pol.sup > 46 && !E.billBlock('mob') && S.pol.lv < 5) O.bill(S, 'mob');
+  for (const k of ['inf', 'mdc', 'off', 'tec']) if (S.edu >= 60) O.build(S, k);
+  const fronts = new Set(); for (const p of E.P) if (p && p.nat === 'PR' && E.friendly(p.id) && !fronts.has(lmE(p.id)) && E.frontProv(1, lmE(p.id)).length) fronts.add(lmE(p.id));
+  for (const d of bl) if (!d.army) { const a = S.armies.filter(a => a.divs.length < 5).sort((x, y) => x.divs.length - y.divs.length)[0]; if (a && S.armies.length >= 1 + Math.floor(bl.length / 5)) O.assign(S, [d.id], a.id); else O.army(S, [d.id]); }
+  S.armies.forEach((a, i) => {
+    const ds = a.divs.map(i => S.divs[i]).filter(Boolean), here = ds.find(d => d.p); if (!here) return; if (ds.some(d => d.land || d.sea)) return;
+    let lm = lmE(here.p); if (!fronts.has(lm)) { const f = [...fronts][i % Math.max(1, fronts.size)]; if (f) { const p = E.ports(1).find(p => lmE(p) === f) || E.frontProv(1, f)[0]; if (!ds.some(d => d.path.length)) O.move(S, a.divs, p); return; }
+      const w = S.armies.filter(a => a.divs.length); if (w.some(a => a.divs.some(i => { const d = S.divs[i]; return d && (d.land || d.sea || d.org < 85 || E.strOf(d) < .8); }))) return;
+      if (!S.tg || E.friendly(S.tg)) { const t = cities.filter(c => c.city.port && c.city.vp >= 5).sort((x, y) => E.at(x.id).length * 90 + Math.hypot(x.x - E.P[here.p].x, x.y - E.P[here.p].y) * .2 - (E.at(y.id).length * 90 + Math.hypot(y.x - E.P[here.p].x, y.y - E.P[here.p].y) * .2))[0]; const g = t && E.ADJ[t.id].map(e => E.P[e.to]).filter(p => p.c && E.hostile(p.id)).sort((x, y) => E.at(x.id).length - E.at(y.id).length)[0]; S.tg = g && g.id; }
+      if (S.tg) for (const z of w) O.invade(S, z.divs, S.tg); return; }
+    if (a.exec) { const o = ds.reduce((x, d) => x + d.org, 0) / ds.length; if (o < 30) O.exec(S, a.id, 0); return; }
+    const o = ds.reduce((x, d) => x + d.org * E.strOf(d), 0) / ds.length; if (o < (E.P.filter(p => p && lmE(p.id) === lm && E.friendly(p.id)).length < 9 ? 38 : 72)) { if (!a.front) O.front(S, a.id, here.p); return; }
+    const c = cities.filter(c => lmE(c.id) === lm); if (!c.length) { const h = E.frontProv(1, lm)[0]; if (h) { const q = E.ADJ[h].find(e => E.hostile(e.to)); if (q) { O.front(S, a.id, h); O.goal(S, a.id, q.to); O.exec(S, a.id, 1); } } return; }
+    const at = E.P[a.front && lmE(a.front) === lm ? a.front : here.p]; c.sort((x, y) => Math.hypot(x.x - at.x, x.y - at.y) - x.city.vp * 6 - (Math.hypot(y.x - at.x, y.y - at.y) - y.city.vp * 6)); O.front(S, a.id, c[Math.min(i % 2, c.length - 1)].id); O.goal(S, a.id, c[Math.min(i % 2, c.length - 1)].id); O.exec(S, a.id, 1);
+  });
+}
+for (let s = 1; s <= N; s++) {
+  const S = E.create(s * 7919), t0 = Date.now(), tl = [];
+  while (!S.over) { E.tick(S); if (S.h % 72 === 0) { if (!PASS) bot(S); check(S); } if (S.h % (24 * 90) === 0) { const c = {}; for (const k in S.divs) { const d = S.divs[k]; c[d.o] = (c[d.o] || 0) + 1; } tl.push(`${E.jdate(S.h)} 解放${(E.vpShare() * 100).toFixed(0)}% ${JSON.stringify(c).replace(/"/g, '')} 支持${S.pol.sup.toFixed(0)} L${S.pol.lv} 補${S.pool} 予${S.edu.toFixed(0)} 枠${E.capUsed()}/${E.capMax()}`); } }
+  check(S); const t = E.totals(S); if (LOG) console.log(tl.join('\n'));
+  console.log(`#${s} ${S.over} ${E.jdate(S.h)} 解放${(E.vpShare() * 100).toFixed(0)}% 戦死${t.kia} 戦傷${t.wia} 不明${t.mia} 戦病${t.sick} 戦傷死${t.dow} 戦病死${t.dsick} 詳報${S.battles.length} 敵損害${S.foeLoss}（推定${S.foeEst}） ${Math.round(JSON.stringify(S).length / 1024)}KB ${((Date.now() - t0) / 1000).toFixed(1)}秒`);
+}
+console.log(bad ? `NG ${bad}件` : 'OK 矛盾なし'); process.exitCode = bad ? 1 : 0;
