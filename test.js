@@ -5,7 +5,7 @@ if (process.env.AI) Object.assign(D.AI, JSON.parse(process.env.AI));
 let bad = 0; const fail = (...a) => { if (bad++ < 8) console.log('NG', ...a); };
 function check(S) {
   for (const i in S.bns) { const b = S.bns[i]; if (E.balance(b) || b.str < 0 || !Number.isFinite(b.exp + b.mor + b.str)) fail('人数の収支', E.jdate(S.h), E.bnName(b), E.balance(b)); }
-  for (const k in S.divs) { const d = S.divs[k]; if (!Number.isFinite(d.org + d.sup + (d.men || 0)) || (!d.p && !d.sea && !d.land && !d.drop)) fail('師団の状態', d.name, JSON.stringify({ p: d.p, org: d.org, sup: d.sup, path: d.path })); if (d.p && E.at(d.p).filter(x => x === d).length !== 1) fail('位置の索引', d.name); }
+  for (const k in S.divs) { const d = S.divs[k]; if (!Number.isFinite(d.org + d.sup + (d.men || 0)) || (!d.p && !d.sea && !d.land && !d.drop)) fail('師団の状態', d.name, JSON.stringify({ p: d.p, org: d.org, sup: d.sup, path: d.path })); if (d.p && E.at(d.p).filter(x => x === d).length !== 1) fail('位置の索引', d.name); if (d.p && !d.path.length && E.hostile(d.p) && E.isBL(d)) fail('敵の州で止まっている', d.name, E.P[d.p].n, d.ret, E.jdate(S.h)); }
   for (const B of S.battles) if (B.end !== null && !B.ok) { B.ok = 1; for (const p of Object.values(B.part)) { let w = 0, k = 0; for (const c in p.c) if (D.CAUSES[c].k === 'w') w += p.c[c]; for (const c in p.k) k += p.k[c]; if (w !== p.wia || k !== p.kia) fail('詳報の合計', B.name); } }
 }
 function bot(S) {

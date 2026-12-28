@@ -4,7 +4,7 @@
 const D = DATA, E = ENGINE, M = MAP, P = E.P, NP = E.NP, $ = i => document.getElementById(i);
 const cv = $('map'), g = cv.getContext('2d'), mini = $('mini'), TAU = Math.PI * 2;
 const V = { cam: { x: 1500, y: 1240, z: 1.15 }, sel: new Set(), army: '', mode: null, hover: 0, prov: 0, layer: 'pol', battle: 0, chip: null, S: null, running: false, hits: [], onclick: null, onorder: null, onhover: null, onselect: null };
-let W = 0, H = 0, dpr = 1, dirty = true, anim = 0, relief = null, pol = null, polKey = '', polT = 0, sup = null, supKey = '', bordPath = null, frontPath = null, labels = [], img = new Image();
+let W = 0, H = 0, dpr = 1, dirty = true, anim = 0, relief = null, pol = null, polKey = '', polCtl = null, polT = 0, relief2 = null, reliefS = null, sup = null, supKey = '', bordPath = null, frontPath = null, labels = [], img = new Image();
 const rgb = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${a})`, nat = o => D.NATIONS[o], clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 /* ======== 形の準備 ======== */
@@ -34,12 +34,16 @@ const sx = x => (x - V.cam.x) * V.cam.z + W / 2, sy = y => (y - V.cam.y) * V.cam
 
 /* ======== 国の色 ======== */
 function repaint(force) {
-  const S = V.S; if (!S) return; const key = S.ctl.join(); if (key === polKey && !force) return; if (!force && V.running && performance.now() - polT < 450) { dirty = true; return; } polKey = key; polT = performance.now();
-  if (!pol) { pol = document.createElement('canvas'); pol.width = 2048; pol.height = 1024; } const c = pol.getContext('2d'), U = {}, B = {}; c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, 2048, 1024); c.setTransform(.5, 0, 0, .5, 0, 0); c.lineJoin = 'round';
-  bordPath = new Path2D(); frontPath = new Path2D(); for (let p = 1; p <= NP; p++) { const o = S.ctl[p]; (U[o] = U[o] || new Path2D()).addPath(SHAPE[p]); }
-  for (const a of ARC) { const x = a.l && S.ctl[a.l], y = a.r && S.ctl[a.r]; if (x === y) continue; if (x) lineTo(B[x] = B[x] || new Path2D(), a.p, true); if (y) lineTo(B[y] = B[y] || new Path2D(), a.p, true); if (x && y) lineTo(nat(x).side && nat(y).side && nat(x).side !== nat(y).side ? frontPath : bordPath, a.p, true); }
+  const S = V.S; if (!S) return; const key = S.ctl.join(); if (key === polKey && !force) return; if (!force && V.running && performance.now() - polT < 320) { dirty = true; return; }
+  const ch = []; if (!force && polCtl) for (let p = 1; p <= NP; p++) if (polCtl[p] !== S.ctl[p]) ch.push(p); polKey = key; polT = performance.now(); polCtl = S.ctl.slice();
+  if (!pol) { pol = document.createElement('canvas'); pol.width = 2048; pol.height = 1024; } const c = pol.getContext('2d'), part = ch.length > 0 && ch.length < 40, m = 34, rs = part ? ch.map(p => [BOX[p][0] - m, BOX[p][1] - m, BOX[p][2] + m, BOX[p][3] + m]) : [], on = new Uint8Array(NP + 1), U = {}, B = {};
+  /* 支配が変わった州のまわりだけを塗り直す */
+  for (let p = 1; p <= NP; p++) if (!part || rs.some(r => BOX[p][0] < r[2] + m && BOX[p][2] > r[0] - m && BOX[p][1] < r[3] + m && BOX[p][3] > r[1] - m)) { on[p] = 1; const o = S.ctl[p]; (U[o] = U[o] || new Path2D()).addPath(SHAPE[p]); }
+  c.setTransform(.5, 0, 0, .5, 0, 0); c.lineJoin = 'round'; c.save(); if (part) { c.beginPath(); for (const r of rs) c.rect(r[0], r[1], r[2] - r[0], r[3] - r[1]); c.clip(); } c.clearRect(0, 0, M.w, M.h);
+  bordPath = new Path2D(); frontPath = new Path2D();
+  for (const a of ARC) { const x = a.l && S.ctl[a.l], y = a.r && S.ctl[a.r]; if (x === y) continue; if (x && on[a.l]) lineTo(B[x] = B[x] || new Path2D(), a.p, true); if (y && on[a.r]) lineTo(B[y] = B[y] || new Path2D(), a.p, true); if (x && y) lineTo(nat(x).side && nat(y).side && nat(x).side !== nat(y).side ? frontPath : bordPath, a.p, true); }
   for (const o in U) { const k = nat(o).col; c.save(); c.clip(U[o]); c.fillStyle = rgb(k, .30); c.fill(U[o]); if (B[o]) for (const [w, a] of [[62, .16], [38, .22], [20, .32], [9, .45]]) { c.strokeStyle = rgb(k, a); c.lineWidth = w; c.stroke(B[o]); } c.restore(); }
-  makeLabels(); drawMini(true);
+  c.restore(); makeLabels(); drawMini(true);
 }
 /* 国名を、支配している広がりに合わせて置く */
 function makeLabels() {
@@ -54,7 +58,7 @@ function text(t, x, y, font, fill, halo, w) { g.font = font; g.lineJoin = 'round
 const F = (n, w) => `${w || 700} ${n}px "Zen Kaku Gothic New","Hiragino Sans","Noto Sans CJK JP",sans-serif`, FM = n => `700 ${n}px "Shippori Mincho B1","Hiragino Mincho ProN","Noto Serif CJK JP",serif`;
 function draw(now) {
   const S = V.S; if (!S) { if (!relief) return; g.setTransform(dpr, 0, 0, dpr, 0, 0); const q = Math.max(W / M.w, H / M.h) * 1.55, ox = (M.w * q - W) * (.5 + .5 * Math.sin(now / 42000)), oy = (M.h * q - H) * .42; g.imageSmoothingQuality = 'high'; g.drawImage(relief, -ox, -oy, M.w * q, M.h * q); anim = !matchMedia('(prefers-reduced-motion:reduce)').matches; return; } repaint(); const z = V.cam.z; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#22394d'; g.fillRect(0, 0, W, H); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
-  const X = sx(0), Y = sy(0); if (relief) g.drawImage(relief, X, Y, M.w * z, M.h * z); if (V.layer === 'pol' && pol) g.drawImage(pol, X, Y, M.w * z, M.h * z); if (V.layer === 'sup') { supplyPaint(); g.drawImage(sup, X, Y, M.w * z, M.h * z); }
+  const X = sx(0), Y = sy(0); if (relief) g.drawImage(z * dpr < .52 && relief2 ? relief2 : relief, X, Y, M.w * z, M.h * z); if (V.layer === 'pol' && pol) g.drawImage(pol, X, Y, M.w * z, M.h * z); if (V.layer === 'sup') { supplyPaint(); g.drawImage(sup, X, Y, M.w * z, M.h * z); }
   const world = () => g.setTransform(dpr * z, 0, 0, dpr * z, dpr * X, dpr * Y), screen = () => g.setTransform(dpr, 0, 0, dpr, 0, 0); world(); g.lineJoin = g.lineCap = 'round';
   if (z > 1.3) { g.strokeStyle = 'rgba(92,134,156,.75)'; g.lineWidth = 2; g.stroke(river[0]); g.lineWidth = 3; g.stroke(river[1]); }
   if (z > .42) { g.strokeStyle = `rgba(18,20,14,${clamp((z - .42) * .8, 0, .46)})`; g.lineWidth = 1 / z; g.stroke(inner); }
@@ -135,7 +139,7 @@ function bubbles(z, now) {
     const pr = clamp((B.pa || 50) * Math.min(3, B.R) / ((B.pa || 50) * Math.min(3, B.R) + (B.pd || 50)), 0, 1), good = B.side === 1 ? pr : 1 - pr, r = bl ? 15 : 10; if (z < .55 && !bl) { g.fillStyle = good > .5 ? '#7fae5c' : '#c9523f'; g.beginPath(); g.arc(x, y, 5, 0, TAU); g.fill(); continue; }
     g.fillStyle = 'rgba(0,0,0,.45)'; g.beginPath(); g.arc(x + 1, y + 2, r + 2, 0, TAU); g.fill(); g.fillStyle = good > .56 ? '#4f8a3f' : good < .44 ? '#b23a2a' : '#b98a2c'; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.strokeStyle = '#12140e'; g.lineWidth = 3; g.stroke(); g.strokeStyle = '#fff3cf'; g.lineWidth = 2.200; g.beginPath(); g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * good); g.stroke(); if (V.battle === B.p) { g.strokeStyle = '#fff'; g.lineWidth = 1.500; g.beginPath(); g.arc(x, y, r + 5, 0, TAU); g.stroke(); } g.textAlign = 'center'; g.font = F(bl ? 13 : 10, 900); g.fillStyle = '#fff'; g.fillText(Math.round(good * 100), x, y + .5); V.hits.push({ r: [x - r - 3, y - r - 3, r * 2 + 6, r * 2 + 6], k: 'battle', p: B.p }); }
 }
-let miniT = 0; function drawMini(f) { if (!mini || !mini.offsetParent || !relief) return; const n = performance.now(); if (!f && n - miniT < 90) return; miniT = n; const c = mini.getContext('2d'), w = mini.width, h = mini.height; c.drawImage(relief, 0, 0, w, h); c.fillStyle = 'rgba(10,14,16,.25)'; c.fillRect(0, 0, w, h); if (pol) c.drawImage(pol, 0, 0, w, h); const k = w / M.w; c.strokeStyle = '#fff'; c.lineWidth = 1.500; c.strokeRect((V.cam.x - W / 2 / V.cam.z) * k, (V.cam.y - H / 2 / V.cam.z) * k, W / V.cam.z * k, H / V.cam.z * k); }
+let miniT = 0; function drawMini(f) { if (!mini || !mini.offsetParent || !relief) return; const n = performance.now(); if (!f && n - miniT < 90) return; miniT = n; const c = mini.getContext('2d'), w = mini.width, h = mini.height; c.drawImage(reliefS, 0, 0, w, h); c.fillStyle = 'rgba(10,14,16,.25)'; c.fillRect(0, 0, w, h); if (pol) c.drawImage(pol, 0, 0, w, h); const k = w / M.w; c.strokeStyle = '#fff'; c.lineWidth = 1.500; c.strokeRect((V.cam.x - W / 2 / V.cam.z) * k, (V.cam.y - H / 2 / V.cam.z) * k, W / V.cam.z * k, H / V.cam.z * k); }
 
 /* ======== カメラ ======== */
 const zmin = () => Math.max(W / M.w, H / M.h, .2);
@@ -167,7 +171,7 @@ let last = 0; function loop(now) {
   if (fly) { const t = clamp((now - fly.t) / 480, 0, 1), u = t * t * (3 - 2 * t); for (const k of ['x', 'y', 'z']) V.cam[k] = fly.a[k] + (fly.b[k] - fly.a[k]) * u; if (t >= 1) fly = null; fix(); }
   if (dirty || anim || V.running || V.mode) { dirty = false; anim = 0; draw(now); } requestAnimationFrame(loop);
 }
-V.load = cb => { img.onload = () => { relief = img; dirty = true; cb && cb(); }; img.onerror = () => { cb && cb(); dirty = true; }; img.src = 'map.webp'; };
+V.load = cb => { img.onload = () => { relief = img; const small = (s, w) => { const c = document.createElement('canvas'); c.width = w; c.height = w / 2; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(s, 0, 0, w, w / 2); return c; }; relief2 = small(img, 2048); reliefS = small(small(relief2, 1024), 440); dirty = true; cb && cb(); }; img.onerror = () => { cb && cb(); dirty = true; }; img.src = 'map.webp'; };
 Object.assign(V, { go, zoom, repaint, provAt, spot, mainType, touch: () => { dirty = true; }, start: () => { size(); requestAnimationFrame(loop); if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { dirty = true; }); }, mid: () => [W / 2, H / 2], at: p => { const s = spot(p); return [sx(s[0]), sy(s[1])]; } });
 window.VIEW = V;
 })();
