@@ -285,6 +285,11 @@ document.addEventListener('input', e => { if (e.target.id === 'rpr' && rp) { rpP
 document.addEventListener('change', e => { const c = e.target.dataset.c; if (c === 'toarmy' && e.target.value) { const ids = [...V.sel]; O.assign(S, ids, e.target.value); e.target.blur(); done(); } if (c === 'ostop') opt.stop = e.target.checked; if (e.target.id === 'imp' && e.target.files[0]) e.target.files[0].text().then(t => { const x = JSON.parse(t); if (x.v !== 3 || !Array.isArray(x.ctl) || x.ctl.length !== E.NP + 1) throw 0; open(x); toast('読み込んだ'); }).catch(() => toast('このファイルは読み込めない')); });
 addEventListener('keydown', e => { if (!S || $('pop').open || /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '') || e.ctrlKey || e.metaKey || e.altKey) return; if (rp) { if (e.key === ' ') { e.preventDefault(); act('rpp'); } if (e.key === 'Escape') rpOff(); return; } if (e.key === ' ') { e.preventDefault(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); run(!V.running); } else if (/^[1-5]$/.test(e.key)) { speed = +e.key; top(); } else if (e.key === 'Escape') { if (V.mode) mode(null); else if (big) show(''); else act('desel'); } });
 addEventListener('visibilitychange', () => { if (document.hidden) save(); }); addEventListener('pagehide', save);
-const hot = window.claude && claude.hot; if (hot && hot.snapshot) hot.snapshot(() => { save(); return { cam: V.cam }; });
-V.load(async () => { V.start(); has = !!(await load()); start(); }); window.UI = { act, open, get S() { return S; } };
+/* 起動。新しい版に差し替わったときは、遊んでいた続きをそのまま開く */
+const hot = window.claude && claude.hot; if (hot && hot.snapshot) hot.snapshot(() => { save(); return { on: !!S, cam: { x: V.cam.x, y: V.cam.y, z: V.cam.z }, speed, big, layer: V.layer }; });
+const boot = d => V.load(async () => {
+  V.start(); const sv = await Promise.race([load(), new Promise(r => setTimeout(() => r(null), 3000))]); has = !!sv; if (!(d && d.on && sv)) return start();
+  open(sv); if (d.cam) Object.assign(V.cam, d.cam); if (d.speed) speed = d.speed; if (d.layer) V.layer = d.layer; if (d.big && VIEWS[d.big]) show(d.big); ui(true); V.touch(); toast('新しい版に切り替わった。続きから遊べる');
+});
+if (hot && hot.ready) hot.ready(boot); else boot(hot && hot.data || {}); window.UI = { act, open, get S() { return S; } };
 })();

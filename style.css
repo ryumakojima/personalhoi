@@ -66,3 +66,4 @@ dialog{border:0;padding:0;background:none;color:inherit;width:min(560px,calc(100
 @media(max-width:1240px){.aim #left{display:none}}
 @media(min-width:861px) and (max-width:1240px){.has-left #alerts{left:372px;right:268px;transform:none;max-width:none}#bottom{left:auto;right:240px;transform:none;max-width:calc(100% - 620px)}#orders{flex-wrap:wrap}}
 @media(min-width:600px) and (max-width:860px){#left{right:auto!important;width:372px!important;max-height:44vh!important}}
+@media(pointer:coarse){select,input[type=text]{font-size:16px;min-height:44px}#orders button,.ft button,#layers button,.sheet .tabs button,.sheet .bd button:not(.lnk):not(.sol):not(.mn):not(.cell),.card,.x{min-height:44px}.lnk{min-height:36px}.spd button{width:20px;min-height:44px}#chip button{min-height:44px}}
