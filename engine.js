@@ -305,18 +305,20 @@ function voyage(d) {
   if (hostile(sd, to)) { const q = ports(sd).sort((a, b) => Math.hypot(P[a].x - P[to].x, P[a].y - P[to].y) - Math.hypot(P[b].x - P[to].x, P[b].y - P[to].y))[0]; if (!q) return kill(d); d.sea = { a: to, b: q, t: 0, need: Math.max(24, seaRoute(to, q).len / 9), sunk: 0 }; d.path = []; return; }
   setP(d, to); d.org = Math.min(d.org, 70); if (!d.path.length) d.man = 0; if (isBL(d)) { news(`${d.name}が${P[to].n}に到着`, '', to); for (const b of divBns(d)) if (!b.away) log(b, `${P[to].n}に上陸、到着`); }
 }
+/* 上陸や降下で新しい大陸に入ったら、そこを軍の前線にする */
+function footing(d) { const a = armyOf(d); if (a && !(a.front && LM[a.front] === LM[d.p] && friendly(1, a.front))) { a.front = d.p; a.goal = 0; a.exec = 0; a.stuck = 0; } }
 /* 上陸作戦: 準備 → 航海 → 海岸の戦い */
 function landing(d) {
   const L = d.land; if (L.st === 'prep') { if (d.path.length) { d.land = null; moves1(d); d.land = L; return; } if (d.p !== L.from) { d.land = null; return; } L.t++; const G = Object.values(S.divs).filter(x => x.land && x.land.g === L.g && x.land.st === 'prep'), rdy = G.every(x => x.p === x.land.from && !x.path.length && x.land.t >= x.land.need); if (L.t >= L.need && (rdy || L.t > L.need + 960)) for (const x of rdy ? G : [d]) { x.land.st = 'sail'; sail(x, L.to, 1); } return; }
   if (L.st !== 'fight') return; const df = foesAt(1, L.to); if (df.length) { join(L.to, d, { land: 1 }); return; }
-  setP(d, L.to); d.land = null; d.org = Math.max(12, d.org - 12); if (hostile(1, d.p)) take(d.p, 'BL'); news(`${d.name}が${P[d.p].n}に上陸`, 'big', d.p); for (const b of divBns(d)) if (!b.away) log(b, `${P[d.p].n}に上陸`);
+  setP(d, L.to); d.land = null; d.org = Math.max(12, d.org - 12); if (hostile(1, d.p)) take(d.p, 'BL'); footing(d); news(`${d.name}が${P[d.p].n}に上陸`, 'big', d.p); for (const b of divBns(d)) if (!b.away) log(b, `${P[d.p].n}に上陸`);
 }
 function moves1(d) { const nx = d.path[0], e = ADJ[d.p].find(q => q.to === nx); if (!e || !friendly(1, nx)) { d.path = []; return; } d.mv++; if (d.mv >= hopHours(d, e)) arrive(d, nx); }
 function landFail(d, B) { const L = d.land; d.land = null; hurt(d, .16, B, true); for (const b of divBns(d)) if (!b.away) log(b, `${P[L.to].n}への上陸に失敗し、撤収`); news(`${d.name}の上陸が失敗。${P[L.from].n}へ引き返す`, 'big', L.to); const q = friendly(1, L.from) ? L.from : ports(1)[0]; d.sea = { a: L.to, b: q, t: 0, need: Math.max(24, seaRoute(L.to, q).len / 9), sunk: 0 }; }
 /* 空挺降下 */
 function dropping(d) {
   const L = d.drop; if (L.st === 'prep') { if (++L.t < L.need) return; if (!hostile(1, L.to)) { d.drop = null; return; } L.st = 'fight'; setP(d, 0); CTX = [0, L.to]; for (const b of divBns(d)) if (!b.away) { const n = admit(b, 'drop', bin(b.str, .035)); log(b, `${P[L.to].n}に降下。降下時の負傷${n}名`); } d.org = Math.min(d.org, 72); news(`${d.name}が${P[L.to].n}に降下`, 'big', L.to); return; }
-  if (foesAt(1, L.to).length) { join(L.to, d, {}); return; } setP(d, L.to); d.drop = null; d.sup = .6; if (hostile(1, d.p)) take(d.p, 'BL');
+  if (foesAt(1, L.to).length) { join(L.to, d, {}); return; } setP(d, L.to); d.drop = null; d.sup = .6; if (hostile(1, d.p)) take(d.p, 'BL'); footing(d);
 }
 function dropFail(d, B) { const p = d.drop.to; d.drop = null; setP(d, p); surrender(d, B); }
 
@@ -448,7 +450,7 @@ function pullBack(a, ds) {
 }
 function armyTurn(a) {
   const had = a.divs.length; a.divs = a.divs.filter(i => S.divs[i]); if (!a.divs.length) { if (had || a.exec) a.gone = 1; a.exec = 0; return; } a.stuck = 0; if (!a.front) return; const lm = LM[a.front]; if (a.goal && friendly(1, a.goal)) { if (a.exec) news(`${a.name}が目標の${P[a.goal].n}に到達`, 'win', a.goal); a.front = a.goal; a.goal = 0; a.exec = 0; }
-  const seg = segment(a); if (!seg.length) { a.exec = 0; a.seg = []; a.stuck = a.divs.some(i => S.divs[i].p) ? 1 : 0; return; } if (a.exec) { const c = seg[0]; a.front = c; }
+  const seg = segment(a); if (!seg.length) { a.exec = 0; a.seg = []; const away = d => d.land || d.drop || d.sea; a.stuck = a.divs.some(i => S.divs[i].p) && !a.divs.some(i => away(S.divs[i])) ? 2 : 0; return; }   // 2=この大陸にもう前線がない if (a.exec) { const c = seg[0]; a.front = c; }
   for (const i of a.divs) { const d = S.divs[i]; if (d.man && !d.path.length && d.p) d.man = 0;   // 海の向こうにいる師団は、7割そろったら前線に近い港へ船で送る
     if (d.p && LM[d.p] !== lm && !d.path.length && !d.land && !d.drop && !S.act[d.p] && d.org > 50 && strOf(d) > .7) { const dA = distFrom(a.front, 0), q = ports(1).filter(p => LM[p] === lm && dA[p] >= 0).sort((x, y) => dA[x] - dA[y])[0], r = q && route(d.p, q, 1); if (r) { d.path = r; d.mv = 0; } else a.stuck = 1; } }
   const ds = a.divs.map(i => S.divs[i]).filter(d => d.p && LM[d.p] === lm && !d.man && !d.land && !d.drop && !d.sea); let gd = null; if (a.exec && a.goal && LM[a.goal] === lm) { gd = distFrom(a.goal, 0); seg.minD = Math.min(...seg.map(f => gd[f])); }
@@ -506,7 +508,7 @@ const ops = {
   exec(st, aid, on) { S = st; const a = S.armies.find(x => x.id === aid); if (on && !a.front) return '先に前線を割り当てる'; a.exec = on ? 1 : 0; if (!on) for (const i of a.divs) { const d = dv(i); if (d && d.path.length && !d.man && !d.ret && hostile(1, d.path[0])) { d.path = []; d.mv = 0; } } else armyTurn(a); },
   mode(st, aid, m) { S = st; S.armies.find(x => x.id === aid).mode = m; },
   clear(st, aid) { S = st; const a = S.armies.find(x => x.id === aid); a.front = a.goal = a.exec = 0; a.seg = []; },
-  invade(st, ids, p) { S = st; if (!P[p].c) return '海に面した州を選ぶ'; if (!hostile(1, p)) return '敵が支配する海岸を選ぶ'; let n = 0, er = ''; const gid = id(); for (const i of ids) { const d = dv(i), b = blk(d); if (b) { er = b; continue; } const from = ports(1).filter(q => LM[q] === LM[d.p]).sort((a, b) => seaRoute(a, p).len - seaRoute(b, p).len)[0]; if (!from) { er = '同じ陸地に味方の港がない'; continue; } const r = d.p === from ? [] : landPath(d.p, from, 1, true); if (!r) { er = '港までの道がない'; continue; } const g = genOf(d), l = divBns(d).filter(b => T[b.type].fr), m = l.filter(b => b.type === 'mar').length / Math.max(1, l.length); d.drop = null; d.path = [...r]; d.mv = 0; d.man = 1; d.land = { to: p, from, g: gid, st: 'prep', t: 0, need: Math.round(24 * 14 * (g && g.land ? .5 : 1) * (1 - .35 * m)) }; n++; } return n ? undefined : er; },
+  invade(st, ids, p) { S = st; if (!P[p].c) return '海に面した州を選ぶ'; if (!hostile(1, p)) return '敵が支配する海岸を選ぶ'; let n = 0, er = ''; const gid = id(); for (const i of ids) { const d = dv(i), b = blk(d); if (b) { er = b; continue; } const ps = ports(1).filter(q => LM[q] === LM[d.p]).sort((a, b) => seaRoute(a, p).len - seaRoute(b, p).len); if (!ps.length) { er = '同じ陸地に味方の港がない'; continue; } let from = 0, r = null; for (const q of ps.slice(0, 8)) { r = d.p === q ? [] : landPath(d.p, q, 1, true); if (r) { from = q; break; } } if (!r) { er = '港までの道がない'; continue; } const g = genOf(d), l = divBns(d).filter(b => T[b.type].fr), m = l.filter(b => b.type === 'mar').length / Math.max(1, l.length); d.drop = null; d.path = [...r]; d.mv = 0; d.man = 1; d.land = { to: p, from, g: gid, st: 'prep', t: 0, need: Math.round(24 * 14 * (g && g.land ? .5 : 1) * (1 - .35 * m)) }; n++; } return n ? undefined : er; },
   drop(st, ids, p) { S = st; if (!hostile(1, p)) return '敵が支配する州を選ぶ'; let n = 0, er = ''; for (const i of ids) { const d = dv(i), b = blk(d) || dropBlock(d, p); if (b) { er = b; continue; } const g = genOf(d); d.land = null; d.path = []; d.man = 1; d.drop = { to: p, st: 'prep', t: 0, need: g && g.drop ? 36 : 72 }; n++; } return n ? undefined : er; },
   repl(st, i, v) { S = st; dv(i).repl = v; }, main(st, i, r) { S = st; dv(i).main = r; },
   addBn(st, did, rid, ty) { S = st; if (T[ty].school) return `${T[ty].n}は入校して養成する`; if (capUsed() + T[ty].cap > capMax()) return '編成枠が足りない'; const d = dv(did), r = d.regs.find(x => x.id === rid); if (r.bns.length >= 6) return '1個連隊は6個大隊まで'; const no = Math.max(0, ...r.bns.map(i => S.bns[i].no)) + 1, b = mkBn(ty, no, r.name.endsWith('直轄') ? `${d.name.replace(/^第?\d*名誉/, '').slice(0, 9)}${T[ty].n}大隊${no}` : ''); r.bns.push(b.id); log(b, `${d.name}で新設`); },
