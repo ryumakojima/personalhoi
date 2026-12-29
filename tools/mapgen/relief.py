@@ -26,7 +26,7 @@ smooth = lambda a, lo, hi: np.clip((a - lo) / (hi - lo), 0, 1) ** 2 * (3 - 2 * n
 m = np.zeros((H, W), np.uint8)
 for k, p in LAND.items(): cv2.fillPoly(m, [chaikin(p).round().astype(np.int32)], 255)
 sd = cv2.distanceTransform(m, cv2.DIST_L2, 5) - cv2.distanceTransform(255 - m, cv2.DIST_L2, 5)
-wx = fbm(210, 2, 1) * 36 + fbm(84, 2, 2) * 27 + fbm(34, 4, 3) * 12; wy = fbm(210, 2, 4) * 36 + fbm(84, 2, 5) * 27 + fbm(34, 4, 6) * 12
+wx = fbm(340, 1, 11) * 34 + fbm(190, 2, 1) * 38 + fbm(84, 2, 2) * 28 + fbm(34, 4, 3) * 12; wy = fbm(340, 1, 14) * 34 + fbm(190, 2, 4) * 38 + fbm(84, 2, 5) * 28 + fbm(34, 4, 6) * 12
 sd = cv2.remap(sd.astype(np.float32), XX + wx, YY + wy, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE) + fbm(26, 4, 7) * 6
 isl = fbm(44, 4, 8) * 20 - 47 + 24 * np.exp(-((sd + 40) / 30) ** 2) + 9 * fbm(260, 2, 9); sd = np.maximum(sd, np.where(sd < -13, isl, -99))   # 沿岸の小島
 sd[:26] = -60; sd[-26:] = -60; sd[:, :26] = -60; sd[:, -26:] = -60
@@ -55,7 +55,7 @@ for pts, w, h in RANGES: d = line(pts, w); mt = np.maximum(mt, h * np.exp(-(d / 
 hill = smooth(fbm(150, 3, 31), .25, 1.5) * .20
 h = .035 * (1 - np.exp(-dl / 30)) + .055 * (1 - np.exp(-dl / 160)) + (fbm(190, 5, 32) * .03 + .02) * (1 - np.exp(-dl / 70)) + hill * (1 - np.exp(-dl / 50)) * (.35 + ridge) + (.012 + .055 * ridge ** 1.5) * (1 - np.exp(-dl / 34)) + mt * (.18 + .95 * ridge) * (1 - np.exp(-dl / 26))
 h = np.where(land > 0, np.maximum(h, .002), 0).astype(np.float32); h = np.ascontiguousarray(h)
-C.erode(h, np.ascontiguousarray(land), W, H, 3600000, 5, 1.0)
+C.erode(h, np.ascontiguousarray(land), W, H, 8100000, 5, 1.0)
 h = np.where(land > 0, np.maximum(h, .001), 0).astype(np.float32); h = cv2.GaussianBlur(h, (0, 0), .7) * land
 
 # --- 川（半分の解像度で計算） ---
@@ -63,8 +63,8 @@ hs = np.ascontiguousarray(cv2.resize(h, (W // 2, H // 2), interpolation=cv2.INTE
 acc = np.zeros_like(hs); to = np.zeros(hs.shape, np.int32); C.flow(hs, ls, W // 2, H // 2, acc, to)
 
 # --- 気候 ---
-lat = np.where(YY < 1120, (1120 - YY) * .070, (YY - 1120) * .070)
-T = 28 - .0075 * lat ** 2 - .12 * lat + fbm(200, 3, 41) * 1.6 - h * 26
+lat = np.abs(YY - EQ) * DEG
+T = 28 - .0075 * lat ** 2 - .12 * lat + fbm(420, 2, 43) * 2.2 + fbm(200, 3, 41) * 1.8 - h * 26
 for (cx, cy), r, d in TEMP: T += d * np.exp(-(((XX - cx) ** 2 + (YY - cy) ** 2) / (r * r)))
 M = .5 + fbm(210, 4, 42) * .17 + .12 * np.exp(-dl / 60)
 for (cx, cy), r, d in WET: M += d * np.exp(-(((XX - cx) ** 2 + (YY - cy) ** 2) / (r * r)))
@@ -93,7 +93,7 @@ snow = smooth(-T + det * 1.8, 6.5, 13) * .93 * (1 - smooth(slope, 1.6, 2.6) * .5
 img = base * sh[..., None]
 dens = (smooth(M, .48, .8) * smooth(T, -2, 4) * (1 - smooth(slope, 1.1, 2.2)) * (1 - smooth(h, .45, .62)) * smooth(fbm(52, 4, 54) + (M - .55) * 3.2, -.1, 1.1)).astype(np.float32) * land * (dl > 3) * (1 - snow * .6)
 ty = np.where((T > 21) & (M > .72), 2, np.where(T < 9, 1, 0)).astype(np.uint8); dens = np.where(ty == 2, dens * 1.4, dens).clip(0, 1).astype(np.float32)
-img8 = np.ascontiguousarray(img.clip(0, 255).astype(np.uint8)); C.trees(img8, np.ascontiguousarray(dens), np.ascontiguousarray(ty), np.ascontiguousarray(sh.astype(np.float32)), W, H, 1500000, 9)
+img8 = np.ascontiguousarray(img.clip(0, 255).astype(np.uint8)); C.trees(img8, np.ascontiguousarray(dens), np.ascontiguousarray(ty), np.ascontiguousarray(sh.astype(np.float32)), W, H, 3400000, 9)
 img = img8.astype(np.float32)
 # 海
 lf = land.astype(np.float32); near = cv2.GaussianBlur(lf, (0, 0), 13) * 1.15 + cv2.GaussianBlur(lf, (0, 0), 46) * .75 + cv2.GaussianBlur(cv2.resize(lf, (W // 4, H // 4), interpolation=cv2.INTER_AREA), (0, 0), 34).repeat(4, 0).repeat(4, 1) * .6 + fbm(150, 4, 63) * .045

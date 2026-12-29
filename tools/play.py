@@ -1,4 +1,4 @@
-"""画面の操作だけで最後まで遊ぶ検査。上の札にしたがって前線、攻勢、動員、師団の新設、上陸を命じる。
+"""画面の操作だけで最後まで遊ぶ検査。上の札にしたがって前線、攻勢、本国からの派遣、動員、上陸を命じる。
 使い方: リポジトリで python3 -m http.server 8123 を動かし、別の端末で python3 tools/play.py
 要るもの: Playwright（python）と Chrome"""
 import asyncio, sys
@@ -29,10 +29,13 @@ async def main():
             e=pg.locator('[data-a="exec|1"]'); 
             if await e.count() and await e.is_enabled(): await e.click(); return True
             return False
-        await cp(); await pg.keyboard.press('5'); n=0; log=[]
-        for step in range(90):
-            await cp()
-            if await pg.evaluate("VIEW.running"): await pg.keyboard.press('Space')
+        await cp(); await pg.keyboard.press('5'); n=0; sent=0; log=[]
+        for step in range(int(sys.argv[1]) if len(sys.argv)>1 else 110):
+            for _ in range(8):   # 出来事の窓を閉じて、時間を止める
+                await cp()
+                if await pg.evaluate("VIEW.running"): await pg.evaluate("UI.act('play')")
+                await pg.wait_for_timeout(60)
+                if not await pg.evaluate("VIEW.running||document.getElementById('pop').open"): break
             for a in ('alert|idle','alert|goal','alert|goal'):
                 e=pg.locator(f'#alerts [data-a="{a}"]')
                 if await e.count():
@@ -44,6 +47,17 @@ async def main():
                 if k:
                     q=await pg.evaluate("()=>{const V=VIEW,E=ENGINE,P=E.P;const c={x:V.cam.x,y:V.cam.y};const l=[];for(let p=1;p<=E.NP;p++)if(P[p].nat==='PR'&&(V.mode.k==='front'?E.friendly(p)&&E.ADJ[p].some(e=>E.hostile(e.to)):E.hostile(p)&&P[p].c))l.push(p);l.sort((a,b)=>Math.hypot(P[a].x-c.x,P[a].y-c.y)-Math.hypot(P[b].x-c.x,P[b].y-c.y));return V.at(l[0])}"); await pg.mouse.click(q[0],q[1]+6); await pg.wait_for_timeout(200); await note()
                     if await pg.evaluate("VIEW.mode"): await pg.keyboard.press('Escape')
+            home=pg.locator('#alerts [data-a="big|home"]')
+            if await home.count() and await pg.evaluate("UI.S.pol.sup>42"):
+                await home.first.click(); await pg.wait_for_timeout(150)
+                for _ in range(12):
+                    q=pg.locator('#big .hm:not([disabled]):not(.on)')
+                    if not await q.count(): break
+                    k=await q.first.get_attribute('data-a'); await q.first.click(); await pg.wait_for_timeout(40)
+                    if not await pg.locator('#big [data-a="send"]').is_enabled(): await pg.click(f'#big [data-a="{k}"]'); break
+                q=pg.locator('#big [data-a="send"]')
+                if await q.is_enabled(): await pg.select_option('#sendarmy', index=step%max(1,await pg.locator('#sendarmy option').count()-1)); await pg.wait_for_timeout(60); await q.click(); await pg.wait_for_timeout(120); sent+=1; await note()
+                await pg.keyboard.press('Escape')
             mob=pg.locator('#alerts [data-a="big|pol"]')
             if await mob.count() and await pg.evaluate("UI.S.pol.sup>46"):
                 await mob.first.click(); await pg.wait_for_timeout(120); q=pg.locator('#big [data-a="bill|mob"]')
@@ -61,5 +75,5 @@ async def main():
                     o=await s.locator('option').all(); v=await o[-1].get_attribute('value'); await s.select_option(v); await pg.wait_for_timeout(100)
             await pg.evaluate("document.activeElement&&document.activeElement.blur()"); await pg.keyboard.press('Space'); await pg.wait_for_timeout(1300)
             if step%10==9: log.append(await pg.evaluate("ENGINE.jdate(UI.S.h)+' 解放'+Math.round(ENGINE.vpShare()*100)+'% 詳報'+UI.S.battles.length+' 師団'+Object.values(UI.S.divs).filter(ENGINE.isBL).length+' '+UI.S.over"))
-        await cp(); print('\n'.join(log)); print('攻勢の命令',n,'回'); print('出た言葉',list(toasts)[:12]); print('出来事',[x for x in pops if x!='操作のしかた']); print(errs[:5] or 'no page errors'); await pg.screenshot(path='play.png'); await b.close()
+        await cp(); print('\n'.join(log)); print('攻勢の命令',n,'回、派遣',sent,'回'); print('出た言葉',list(toasts)[:12]); print('出来事',[x for x in pops if x!='操作のしかた']); print(errs[:5] or 'no page errors'); await pg.screenshot(path='play.png'); await b.close()
 asyncio.run(main())

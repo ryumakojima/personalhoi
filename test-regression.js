@@ -64,3 +64,22 @@ assert.ok(CAM.hierarchy(g2,E,D,'存在しない部隊abcdef').includes('該当�
 const older=copy(g2);delete older.operations;delete older.daily.parent;E.use(Store.parse(JSON.stringify(older),E,D));
 assert.deepEqual(OP.list(older),[]);
 console.log('OK 作戦・戦史・戦闘序列・補給経路');
+
+/* 本国軍と派遣 */
+{
+  const s=E.create(5,1), O=E.ops, H=E.HOME, port=E.sendPorts()[0], free=H.corps.flatMap(c=>c.u).filter(k=>!E.sendBlock(k));
+  assert.ok(free.length>30); for(const k of D.FIRST) assert.equal(E.sendBlock(k),'派遣ずみ');
+  for(const c of H.corps) for(const k of c.u) { assert.ok(D.UNITS[k],k); assert.equal(H.of[k],c); if(c.lock) assert.equal(E.sendBlock(k),c.lock); }
+  assert.ok(O.dispatch(s,[],port,'')); assert.ok(O.dispatch(s,['wald'],port,'')); assert.ok(O.dispatch(s,['davi'],port,'')); assert.ok(O.dispatch(s,['held'],port,''));
+  assert.ok(O.dispatch(s,free.slice(0,E.lift()+1),port,'')); assert.ok(O.dispatch(s,['walt'],E.PN['グルーギャ'],''));
+  const used=E.capUsed(), sup=s.pol.sup; assert.equal(O.dispatch(s,['walt','juse'],port,s.armies[0].id),undefined);
+  assert.equal(E.capUsed(),used+E.unitCap('walt')+E.unitCap('juse')); assert.ok(s.pol.sup<sup); assert.ok(E.inConvoy()===2); assert.equal(E.sendBlock('walt'),'派遣ずみ');
+  const d=s.divs[s.sent.walt]; assert.ok(d.sea&&d.sea.need/24>12&&d.sea.need/24<22); assert.equal(d.army,s.armies[0].id);
+  while(d.sea) E.tick(s); assert.equal(d.p,port); E.use(Store.parse(JSON.stringify(s),E,D)); E.use(s);
+  assert.equal(O.recall(s,[d.id]),undefined); assert.equal(d.army,''); while(!E.atHome(d)) E.tick(s);
+  const now=E.capUsed(); assert.equal(O.dispatch(s,[d.id],port,'new'),undefined); assert.equal(E.capUsed(),now+E.unitCap('walt')); assert.equal(d.home,0); assert.equal(s.armies.at(-1).divs[0],d.id);
+  /* 旧政権の国は1つの大陸。王国とは外洋で隔てられている */
+  const lm=new Set(E.P.slice(1).filter(p=>p.nat==='PR').map(p=>E.LM[p.id])); assert.equal(lm.size,1); assert.ok(E.seaRoute(E.PN['アゼミナ'],port).len>1800);
+  assert.equal(new Set(E.P.slice(1).map(p=>p.n)).size,E.NP);
+  console.log('OK 本国軍、派遣、帰還、地図');
+}

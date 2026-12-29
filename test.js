@@ -1,6 +1,6 @@
 /* node test.js [回数] [--log] [--dif=0〜2] [--passive] : 自動で最後まで遊び、人数の収支・勝敗・日程を見る
    bot: 前線を割り当て、近い都市を順に目標にして攻める。大陸が片づいたら船で次へ向かう */
-const R = require('./records.js'), E = require('./engine.js'), D = require('./data.js'), O = E.ops, args = process.argv.slice(2), N = +(args.find(a => /^\d+$/.test(a)) || 3), LOG = args.includes('--log'), PASS = args.includes('--passive'), DIF = +((args.find(a => a.startsWith('--dif=')) || '--dif=1').slice(6));
+const R = require('./records.js'), E = require('./engine.js'), D = require('./data.js'), O = E.ops, args = process.argv.slice(2), N = +(args.find(a => /^\d+$/.test(a)) || 3), LOG = args.includes('--log'), PASS = args.includes('--passive'), NOSEND = args.includes('--nosend'), DIF = +((args.find(a => a.startsWith('--dif=')) || '--dif=1').slice(6));
 if (process.env.AI) Object.assign(D.AI, JSON.parse(process.env.AI));
 let bad = 0; const fail = (...a) => { if (bad++ < 8) console.log('NG', ...a); };
 function check(S) {
@@ -55,8 +55,10 @@ function bot(S) {
   const bl = Object.values(S.divs).filter(E.isBL), lmE = p => E.LM[p], cities = E.P.slice(1).filter(p => p.nat === 'PR' && p.city && E.hostile(p.id));
   for (const k of ['sch', 'bud', 'wel', 'mem']) if (!E.billBlock(k)) O.bill(S, k); if (S.pol.sup > 46 && !E.billBlock('mob') && S.pol.lv < 5) O.bill(S, 'mob');
   for (const k of ['inf', 'mdc', 'off', 'tec']) if (S.edu >= 60) O.build(S, k);
+  /* 本国からの派遣。支持率に余裕があれば、枠と船団が許すだけ送る */
+  if (S.pol.sup > 42 && !NOSEND) { const l = E.HOME.corps.filter(c => !c.lock).flatMap(c => c.u).filter(k => !E.sendBlock(k)); let room = E.capMax() - E.capUsed() - 4, n = E.lift() - E.inConvoy(); const ks = []; for (const k of l) if (n > 0 && E.unitCap(k) <= room) { ks.push(k); room -= E.unitCap(k); n--; } const a = S.armies.filter(a => a.front && a.divs.length < 7)[0], p = ks.length && E.sendPorts(a && a.id)[0]; if (p) { const e = O.dispatch(S, ks, p, a ? a.id : ''); if (e) fail('派遣', e); } }
   const fronts = new Set(); for (const p of E.P) if (p && p.nat === 'PR' && E.friendly(p.id) && !fronts.has(lmE(p.id)) && E.frontProv(1, lmE(p.id)).length) fronts.add(lmE(p.id));
-  for (const d of bl) if (!d.army) { const a = S.armies.filter(a => a.divs.length < 5).sort((x, y) => x.divs.length - y.divs.length)[0]; if (a && S.armies.length >= 1 + Math.floor(bl.length / 5)) O.assign(S, [d.id], a.id); else O.army(S, [d.id]); }
+  for (const d of bl) if (!d.army) { const a = S.armies.filter(a => a.divs.length < 7).sort((x, y) => x.divs.length - y.divs.length)[0]; if (a && S.armies.length >= 1 + Math.floor(bl.length / 7)) O.assign(S, [d.id], a.id); else O.army(S, [d.id]); }
   S.armies.forEach((a, i) => {
     const ds = a.divs.map(i => S.divs[i]).filter(Boolean), here = ds.find(d => d.p); if (!here) return; if (ds.some(d => d.land || d.sea)) return;
     let lm = lmE(here.p); if (!fronts.has(lm)) { const f = [...fronts][i % Math.max(1, fronts.size)]; if (f) { const p = E.ports(1).find(p => lmE(p) === f) || E.frontProv(1, f)[0]; if (!ds.some(d => d.path.length)) O.move(S, a.divs, p); return; }
@@ -69,7 +71,8 @@ function bot(S) {
     const at = E.P[a.front && lmE(a.front) === lm ? a.front : here.p]; c.sort((x, y) => Math.hypot(x.x - at.x, x.y - at.y) - x.city.vp * 6 - (Math.hypot(y.x - at.x, y.y - at.y) - y.city.vp * 6)); O.front(S, a.id, c[Math.min(i % 2, c.length - 1)].id); O.goal(S, a.id, c[Math.min(i % 2, c.length - 1)].id); O.exec(S, a.id, 1);
   });
 }
-for (let s = 1; s <= N; s++) {
+const SEED0 = +((args.find(a => a.startsWith("--from=")) || "--from=1").slice(7));
+for (let s = SEED0; s < SEED0 + N; s++) {
   const S = E.create(s * 7919, DIF), t0 = Date.now(), tl = [];
   while (!S.over) { E.tick(S); if (S.h % 72 === 0) { if (!PASS) bot(S); check(S); } if (S.h % (24 * 90) === 0) { const c = {}; for (const k in S.divs) { const d = S.divs[k]; c[d.o] = (c[d.o] || 0) + 1; } tl.push(`${E.jdate(S.h)} 解放${(E.vpShare() * 100).toFixed(0)}% ${JSON.stringify(c).replace(/"/g, '')} 支持${S.pol.sup.toFixed(0)} L${S.pol.lv} 補${S.pool} 予${S.edu.toFixed(0)} 枠${E.capUsed()}/${E.capMax()}`); } }
   check(S); checkFoes(S);

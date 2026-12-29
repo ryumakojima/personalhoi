@@ -60,14 +60,16 @@ def neigh(lab):
         m = (a != b) & (a > 0) & (b > 0); lo, hi = np.minimum(a[m], b[m]), np.maximum(a[m], b[m])
         for k, c in zip(*np.unique(lo.astype(np.int64) * 100000 + hi, return_counts=True)): e[(int(k // 100000), int(k % 100000))] += int(c)
     return e
-for _ in range(60):
-    ar = np.bincount(lab.ravel(), minlength=len(seeds) + 1); E = neigh(lab); worst = None
-    for k in range(nc + 1, len(seeds) + 1):
-        if ar[k] and ar[k] < .36 * spac[seeds[k - 1][1], seeds[k - 1][0]] ** 2:
-            nb = [(c, a if b == k else b) for (a, b), c in E.items() if k in (a, b)]
-            if nb and (worst is None or ar[k] < worst[0]): worst = (ar[k], k, max(nb)[1])
-    if not worst: break
-    lab[lab == worst[1]] = worst[2]
+for _ in range(40):
+    ar = np.bincount(lab.ravel(), minlength=len(seeds) + 1); E = neigh(lab); nbs = defaultdict(list); done = set(); lut = np.arange(len(seeds) + 1)
+    for (a, b), c in E.items(): nbs[a].append((c, b)); nbs[b].append((c, a))
+    for k in sorted(range(nc + 1, len(seeds) + 1), key=lambda k: ar[k]):
+        if not ar[k] or k in done or ar[k] >= .36 * spac[seeds[k - 1][1], seeds[k - 1][0]] ** 2 or not nbs[k]: continue
+        to = max(nbs[k])[1]
+        if to in done: continue
+        lut[k] = to; done |= {k, to}
+    if not done: break
+    lab = lut[lab].astype(np.int32)
 # 飛び地を直し、境目をなめらかにする
 for _ in range(3):
     up = lab.astype(np.float32); med = cv2.medianBlur(np.clip(lab, 0, 65535).astype(np.uint16), 5).astype(np.int32); lab = np.where((land > 0) & (med > 0) & (lab > 0), med, lab)
@@ -191,11 +193,11 @@ for p in prov:
         ww, hw = int(r2.integers(2, 5)), int(r2.integers(2, 4)); g_ = int(r2.integers(118, 186)); cv2.rectangle(img, (cx + 1, cy + 1), (cx + ww + 1, cy + hw + 1), (52, 58, 60), -1); cv2.rectangle(img, (cx, cy), (cx + ww, cy + hw), (g_ - 22, g_ - 8, g_), -1)
 cv2.imwrite(OUT + '/map.png', img, [cv2.IMWRITE_PNG_COMPRESSION, 1]); root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'); cv2.imwrite(os.path.join(root, 'map.webp'), img, [cv2.IMWRITE_WEBP_QUALITY, 80])
 # --- 海の格子（航路用, 1マス32） ---
-sea = ((cv2.resize(A['land'].astype(np.float32), (128, 64), interpolation=cv2.INTER_AREA) < .45)).astype(int)
+sea = ((cv2.resize(A['land'].astype(np.float32), (W // 32, H // 32), interpolation=cv2.INTER_AREA) < .45)).astype(int)
 def dl(p): o = [p[0][0], p[0][1]]; [o.extend((b[0] - a[0], b[1] - a[1])) for a, b in zip(p, p[1:])]; return o
-J = dict(w=W, h=H, nations=NATION, ter=TER, states=[[s[0], s[1], *s[2]] for s in STATES], arcs=[[a[0], a[1], a[2], dl(a[3])] for a in arcd],
+J = dict(w=W, h=H, nations=NATION, ter=TER, states=[[s[0], s[1], *s[2], s[3]] for s in STATES], arcs=[[a[0], a[1], a[2], dl(a[3])] for a in arcd],
     prov=[[p['n'], p['s'], p['t'], p['x'], p['y'], p['c'], p['a'], p['T'], p['M'], p['r'], p['city'] or 0] for p in prov], adj=[[a, b, int(v[1] > v[0] * .5)] for (a, b), v in adj.items() if v[0] >= 5], rails=sorted(map(list, rails)),
-    rivers=[[int(min(4, 1 + (ww.max() / 30000) ** .5 * 3)), dl(q[::4].round().astype(int).tolist())] for q, ww in rivers], sea=[''.join(map(str, r)) for r in sea], seas=[[a, *b] for a, b, _ in SEA])
+    eq=EQ, deg=DEG, rivers=[[int(min(4, 1 + (ww.max() / 30000) ** .5 * 3)), dl(q[::4].round().astype(int).tolist())] for q, ww in rivers], sea=[''.join(map(str, r)) for r in sea], seas=[[a, *b] for a, b, _ in SEA])
 s = '/* tools/mapgen/provinces.py の出力。手で直さない */\n(function(r){r.MAP=' + json.dumps(J, ensure_ascii=False, separators=(',', ':')) + ';if(typeof module!=="undefined")module.exports=r.MAP})(typeof window!=="undefined"?window:globalThis);\n'
 open(os.path.join(root, 'map.js'), 'w', encoding='utf8').write(s); print('map.js', len(s) // 1024, 'KB  map.webp', os.path.getsize(os.path.join(root, 'map.webp')) // 1024, 'KB  鉄道', len(rails), ' 線', len(arcd))
 np.save(OUT + '/lab.npy', lab)

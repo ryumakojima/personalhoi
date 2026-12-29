@@ -3,10 +3,10 @@
   const obj = x => x && typeof x === 'object' && !Array.isArray(x);
   function parse(text, E, D) {
     if (text == null) return null;
-    const s = JSON.parse(text), bad = () => { throw new Error('セーブの形式または地図が一致しない'); };
+    const s = JSON.parse(text), bad = () => { throw Object.assign(new Error('セーブの形式または地図が一致しない'), { old: obj(s) && s.v === 3 && !!s.mapId && s.mapId !== E.MAP_ID }); };
     if (!obj(s) || s.v !== 3 || (s.mapId && s.mapId !== E.MAP_ID) || !Number.isSafeInteger(s.h) || s.h < 0 || !Number.isInteger(s.seed)) bad();
     if (!Array.isArray(s.ctl) || s.ctl.length !== E.NP + 1 || !s.ctl.every(o => Object.hasOwn(D.NATIONS,o))) bad();
-    if (!['divs','bns','act','pol','schools','cnt','calm','wk'].every(k => obj(s[k])) || !['armies','battles','news','hist','courses'].every(k => Array.isArray(s[k]))) bad();
+    if (!['divs','bns','act','pol','schools','cnt','calm','wk','sent'].every(k => obj(s[k])) || !['armies','battles','news','hist','courses'].every(k => Array.isArray(s[k]))) bad();
     const province = p => Number.isInteger(p) && p >= 0 && p <= E.NP;
     for (const [id,d] of Object.entries(s.divs)) {
       if (!obj(d) || d.id !== id || !Object.hasOwn(D.NATIONS,d.o) || !province(d.p) || !Array.isArray(d.path)) bad();
@@ -42,9 +42,11 @@
     });
   }
   let queue = Promise.resolve();
-  function write(text) { const p = queue.then(() => transaction('readwrite', s => s.put(text, 'save3'))); queue = p.catch(() => {}); return p; }
-  const read = () => queue.then(() => transaction('readonly', s => s.get('save3')));
-  const Store = { parse, read, write };
+  function write(text) { const p = queue.then(() => transaction('readwrite', s => s.put(text, 'save4'))); queue = p.catch(() => {}); return p; }
+  const read = () => queue.then(() => transaction('readonly', s => s.get('save4')));
+  /* 0.7.1までの地図の記録。読むだけで、書き換えない */
+  const readOld = () => transaction('readonly', s => s.get('save3'));
+  const Store = { parse, read, write, readOld };
   root.SAVE_STORE = Store;
   if (typeof module !== 'undefined') module.exports = Store;
 })(typeof window !== 'undefined' ? window : globalThis);
