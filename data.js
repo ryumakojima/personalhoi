@@ -1,7 +1,7 @@
 /* 戦史編纂室 — ゲームの数値。バランス調整はほぼこのファイルだけで済む */
 (function (root) {
 const D = {};
-D.VERSION = "0.6";
+D.VERSION = "0.7";
 D.START = '602-04-30'; D.END = '612-04-30'; D.HISTORY_END = '609-04-26';
 
 /* 兵種: n名称 s略号 atk/def攻防 cap編成枠 ex被害の受けやすさ fr前線幅を使うか str定員比 sp速さ og組織率の粘り t地形補正 school入校が必要 */

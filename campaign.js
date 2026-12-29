@@ -27,7 +27,7 @@ function operationRows(S,E,R,OP,interactive){
  });
 }
 function renderReport(S,E,R,OP,interactive=true){
- const w=warSummary(S,E),t=w.totals, result={won:'勝利',lost:'敗北',end:'期限終了'}[S.over]||'戦時中・中間報告';
+ const w=warSummary(S,E),t=w.totals, result={peace:'講和成立',won:'勝利',lost:'敗北',end:'期限終了'}[S.over]||'戦時中・中間報告';
  const kpis=[['戦死・戦傷死',t.kia+t.dow],['戦病死',t.dsick],['行方不明',t.mia],['戦傷（延べ）',t.wia],['戦闘詳報',w.count],['感状授与',w.honors.length]];
  const rows=operationRows(S,E,R,OP,interactive), timeline=S.chronicle||S.news.slice().reverse(), shown=interactive?timeline.slice(-100):timeline;
  return '<article class="paper campaign-report"><p class="sub">'+esc(E.jdate(0))+' — '+esc(E.jdate(S.h))+' ／ '+esc(result)+'</p><h2>プリューラ内戦　'+(S.over?'戦後報告書':'中間報告書')+'</h2><p>王立軍の記録。解放率 '+n(Math.round(E.vpShare()*100))+'%、終了した詳報 '+n(w.closed)+' 件。</p><div class="big4">'+kpis.map(([k,v])=>'<div><b>'+n(v)+'</b>'+esc(k)+'</div>').join('')+'</div>'+

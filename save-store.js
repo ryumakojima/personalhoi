@@ -15,6 +15,7 @@
     for (const [id,b] of Object.entries(s.bns)) if (!obj(b) || b.id !== id || !Object.hasOwn(D.TYPES,b.type) || !Array.isArray(b.bt) || !obj(b.t) || !obj(b.hosp)) bad();
     for (const B of s.battles) if (!obj(B) || !province(B.p) || !B.p || !obj(B.part) || !['foe','ally','days','notes'].every(k => Array.isArray(B[k])) || (B.quiet && !Array.isArray(B.quiet))) bad();
     if (s.daily && (!Array.isArray(s.daily.sup) || s.daily.sup.length !== 2 || ![...s.daily.sup,s.daily.vis].every(a => Array.isArray(a) && a.length === E.NP + 1 && a.every((x,i) => Number.isFinite(x) && (i === 0 || (x >= 0 && x <= 1)))) || !Number.isFinite(s.vp1))) bad();
+    if (s.council !== undefined && !(root.COUNCIL || require("./council.js")).valid(s.council)) bad();
     if (s.chronicle !== undefined && (!Array.isArray(s.chronicle) || !Number.isSafeInteger(s.chronicleFrom) || s.chronicleFrom<0 || !s.chronicle.every(e=>obj(e)&&Number.isSafeInteger(e.h)&&typeof e.x==='string'))) bad();
     if (s.operations !== undefined) {
       if (!Array.isArray(s.operations)) bad();

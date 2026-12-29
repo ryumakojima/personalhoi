@@ -125,3 +125,15 @@ dialog{border:0;padding:0;background:none;color:inherit;width:min(560px,calc(100
  body.print-campaign .campaign-report tr{break-inside:avoid}
  body.print-campaign .campaign-report thead{display:table-header-group}
 }
+
+/* 国務会議 */
+.council{line-height:1.65}
+.council .grid{margin:12px 0;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr))}
+.council section{padding:12px;border:1px solid var(--line);background:var(--p1)}
+.council h3{color:var(--brass);margin:8px 0}
+.council .row,.council p{margin:6px 0}
+.council .minister{display:flex;align-items:center;gap:10px;margin:6px 0;font-size:13px}
+.council button{min-height:44px}
+.council .minister button{flex:none}
+.council button.on:disabled{opacity:1}
+@media(min-width:1401px){#top .menu{max-width:56vw;overflow-x:auto}#top .menu button{flex:none}}
