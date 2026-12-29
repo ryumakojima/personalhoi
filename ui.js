@@ -22,7 +22,7 @@ function save() {
   } catch (e) { saveStatus('保存失敗'); toast('自動保存に失敗'); }
 }
 async function load() { return STORE.parse(await STORE.read(), E, D); }
-async function checkSave() { try { const st = await load(); has = !!st; loadError = false; return st; } catch (e) { loadError = true; return null; } }
+async function checkSave() { try { const st = await Promise.race([load(), new Promise((_, no) => setTimeout(() => no(new Error('保存領域が応答しない')), 4000))]); has = !!st; loadError = false; return st; } catch (e) { loadError = true; return null; } }
 const oldSave = () => { try { return !!localStorage.getItem('senki-save-1'); } catch (e) { return false; } };
 function toast(t) { $('toast').textContent = t; clearTimeout(toast.t); toast.t = setTimeout(() => $('toast').textContent = '', 3400); }
 async function give(name, text) { try { const d = window.claude && claude.use ? await claude.use('downloads') : null; if (d) { await d.save({ filename: name, data: text }); toast('保存しました'); return; } if (!window.claude) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], {type:name.endsWith('.html')?'text/html;charset=utf-8':name.endsWith('.csv')?'text/csv;charset=utf-8':'application/json;charset=utf-8'})); a.download = name; a.click(); return; } } catch (e) { toast('保存は取り消されました'); return; } try { await navigator.clipboard.writeText(text); toast('内容をコピーしました'); } catch (e) { toast('この画面では書き出せません'); } }
@@ -421,34 +421,35 @@ function gensDlg(aid) { const a = army(aid), l = Object.keys(D.GENERALS).filter(
 /* ======== 操作 ======== */
 const csv = r => '\ufeff' + r.map(q => q.map(x => { x = String(x); if (/^[=+@-]/.test(x) && isNaN(x)) x = "'" + x; return /[",\n]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; }).join(',')).join('\r\n'), val = i => $(i) ? $(i).value : '';
 function done(e, quiet) { if (e) { toast(e); return false; } if (S.news[0] !== seen) { seen = S.news[0]; } V.repaint(); V.touch(); ui(true); if (!quiet) save(); return true; }
+/* 確認の窓。アーティファクトの枠では confirm() が使えないので、ページの中に出す */
+let asked = null;
+function ask(text, yes, f) { asked = f; const p = $('pop'); p.innerHTML = `<div class="paper"><p>${esc(text)}</p><div class="row" style="margin-top:16px"><button class="on" data-a="askok">${esc(yes)}</button><button data-a="popx">やめる</button></div></div>`; if (!p.open) p.showModal(); }
 function twice(k, f) { if (arm === k) { arm = ''; f(); return; } arm = k; clearTimeout(armT); armT = setTimeout(() => { arm = ''; }, 5000); show(big); }
 function act(s, el) {
   const [k, x, y] = s.split('|'), a = S ? army(V.army) : null, sel = () => a ? a.divs.slice() : [...V.sel];
   switch (k) {
-    case 'dif': dif = +x; return start(); case 'begin': if ((has || loadError) && !confirm('現在のブラウザの記録を上書きします。新しく始めますか？')) return; has = true; return open(E.create(Date.now() % 2147483647, dif), true); case 'retryLoad': return checkSave().then(start); case 'cont': return checkSave().then(d => d ? open(d) : start()).catch(() => { loadError = true; start(); }); case 'retrySave': return save();
+    case 'dif': dif = +x; return start(); case 'askok': { const f = asked; asked = null; $('pop').close(); if (f) f(); return; }
+    case 'begin': { const go = () => { has = true; open(E.create(Date.now() % 2147483647, dif), true); }; return has || loadError ? ask('現在のブラウザの記録を上書きします。新しく始めますか？', '新しく始める', go) : go(); } case 'retryLoad': return checkSave().then(start); case 'cont': return checkSave().then(d => d ? open(d) : start()).catch(() => { loadError = true; start(); }); case 'retrySave': return save();
     case 'refreshPol': return show('pol');
     case 'appoint': return done(O.appoint(S,+x,+y));
     case 'allocate': {
-      if(!confirm('週の歳入の'+x+'%を補充費にする案を採決しますか？ 否決時も次の採決は28日後です。'))return;
-      if(done(O.allocate(S,+x)))toast(S.pol.votes[0].ok?'補充費配分案が可決されました':'補充費配分案は否決されました');
-      return;
+      return ask('週の歳入の'+x+'%を補充費にする案を採決しますか？ 否決時も次の採決は28日後です。','採決する',()=>{if(done(O.allocate(S,+x)))toast(S.pol.votes[0].ok?'補充費配分案が可決されました':'補充費配分案は否決されました');});
     }
     case 'propose': {
       const t=COUNCIL.terms(S,x);
-      if(!confirm(t.label+'に予算'+t.cost+'を使いますか？ '+(x==='peace'?'成立すれば7日後に終戦します。':'回答は7日後です。')))return;
-      return done(O.propose(S,x));
+      return ask(t.label+'に予算'+t.cost+'を使いますか？ '+(x==='peace'?'成立すれば7日後に終戦します。':'回答は7日後です。'),'送る',()=>done(O.propose(S,x)));
     }
     case 'openOps': { const q=a&&(OP.active(S,a.id)||OP.pending(S,a.id)); if(q)opPick=q.id; return show('ops'); }
     case 'operation': opPick=x; return show('ops'); case 'refreshOps': return show('ops');
     case 'newOperation': return operationDialog();
     case 'createOperation': { const er=O.planOperation(S,val('op-army'),val('op-name'),Number(val('op-delay'))); if(er)return toast(er); $('pop').close(); opPick=OP.list(S).at(-1).id; save(); return show('ops'); }
     case 'startOperation': run(false); return done(O.startOperation(S,x));
-    case 'cancelOperation': if(!confirm('作戦計画を取り消しますか？'))return; run(false); return done(O.cancelOperation(S,x));
+    case 'cancelOperation': return ask('作戦計画を取り消しますか？','取り消す',()=>{run(false);done(O.cancelOperation(S,x));});
     case 'stopOperation': { const q=OP.find(S,x); if(q?.status==='active'&&army(q.armyId)){run(false);return done(O.exec(S,q.armyId,0));} return; }
     case 'renameOperation': { const q=OP.find(S,x); if(!q)return; $('pop').innerHTML='<div class="paper"><h2>作戦名を変更</h2><input id="op-rename" type="text" maxlength="48" aria-label="作戦名" value="'+esc(q.name)+'"><div class="row"><button class="on" data-a="renameOperationOK|'+esc(x)+'">決定</button><button data-a="popx">取消</button></div></div>'; $('pop').showModal(); $('op-rename').select(); return; }
     case 'renameOperationOK': { const er=O.renameOperation(S,x,val('op-rename')); if(er)return toast(er); $('pop').close(); return done(); }
     case 'exportCampaign': return give('senki-report.html',CAM.exportReport(S,E,R,OP));
-    case 'printCampaign': run(false); $('big').querySelector('.bd').innerHTML=CAM.renderReport(S,E,R,OP,false); document.body.classList.add('print-campaign'); try{window.print();}finally{document.body.classList.remove('print-campaign');show('campaign');} return;
+    case 'printCampaign': if (window.claude) { toast('この画面では印刷できないので、HTMLで書き出す'); return act('exportCampaign'); } run(false); $('big').querySelector('.bd').innerHTML=CAM.renderReport(S,E,R,OP,false); document.body.classList.add('print-campaign'); try{window.print();}finally{document.body.classList.remove('print-campaign');show('campaign');} return;
     case 'refreshCampaign': return show('campaign');
     case 'hierarchySearch': hierarchyQuery=val('hierarchy-query'); return show('hierarchy');
     case 'hierarchyClear': hierarchyQuery=''; return show('hierarchy');
@@ -503,7 +504,7 @@ document.addEventListener('click', e => { const t = e.target.closest('[data-a]')
 $('pop').addEventListener('cancel', e => { if (pops.length) { e.preventDefault(); pops.shift(); popup(); } });
 document.addEventListener('input', e => { if (e.target.id === 'rpr' && rp) { rpPlay(false); seek(rp.h0 + e.target.value / 1000 * (rp.h1 - rp.h0)); } });
 document.addEventListener('keydown', e => { if (e.target.id === 'hierarchy-query' && e.key === 'Enter') { e.preventDefault(); act('hierarchySearch'); } if (e.target.id === 'report-search' && e.key === 'Enter') { e.preventDefault(); act('reportSearch'); } });
-document.addEventListener('change', e => { if(e.target.id==='op-army'){const a=army(e.target.value), input=$('op-name'); if(a&&input){const name=P[a.goal].n+'攻勢'; if(input.value===e.target.dataset.prev)input.value=name;e.target.dataset.prev=name;}} const c = e.target.dataset.c; if (c === 'toarmy' && e.target.value) { const ids = [...V.sel]; O.assign(S, ids, e.target.value); e.target.blur(); done(); } if (c === 'ostop') opt.stop = e.target.checked; if (e.target.id === 'imp' && e.target.files[0]) e.target.files[0].text().then(t => { const x = STORE.parse(t, E, D); if (!x) throw new Error('空の記録'); if ((S || has || loadError) && !confirm('現在のブラウザの記録を上書きしますか？')) return; open(x); has = true; toast('読み込んだ'); }).catch(() => toast('このファイルは読み込めない')); });
+document.addEventListener('change', e => { if(e.target.id==='op-army'){const a=army(e.target.value), input=$('op-name'); if(a&&input){const name=P[a.goal].n+'攻勢'; if(input.value===e.target.dataset.prev)input.value=name;e.target.dataset.prev=name;}} const c = e.target.dataset.c; if (c === 'toarmy' && e.target.value) { const ids = [...V.sel]; O.assign(S, ids, e.target.value); e.target.blur(); done(); } if (c === 'ostop') opt.stop = e.target.checked; if (e.target.id === 'imp' && e.target.files[0]) e.target.files[0].text().then(t => { const x = STORE.parse(t, E, D); if (!x) throw new Error('空の記録'); const go = () => { open(x); has = true; toast('読み込んだ'); }; if (S || has || loadError) ask('現在のブラウザの記録を上書きしますか？', '上書きする', go); else go(); e.target.value = ''; }).catch(() => toast('このファイルは読み込めない')); });
 addEventListener('keydown', e => { if (!S || $('pop').open || /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName || '') || e.ctrlKey || e.metaKey || e.altKey) return; if (rp) { if (e.key === ' ') { e.preventDefault(); act('rpp'); } if (e.key === 'Escape') rpOff(); return; } if (e.key === ' ') { if (document.activeElement?.tagName === 'BUTTON') return; e.preventDefault(); if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); run(!V.running); } else if (/^[1-5]$/.test(e.key)) { speed = +e.key; top(); } else if (e.key === 'Escape') { if (V.mode) mode(null); else if (big) show(''); else act('desel'); } });
 addEventListener('visibilitychange', () => { if (document.hidden) save(); }); addEventListener('pagehide', save);
 /* 起動。新しい版に差し替わったときは、遊んでいた続きをそのまま開く */
