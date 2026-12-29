@@ -86,7 +86,58 @@ function mkDiv(key, p, full) {
   for (const [rn, ty, n] of regs) { const r = { id: id(), name: rn, bns: [] }; if (ty === '*') n.forEach(([t, nm]) => r.bns.push(mkBn(t, 0, nm, full).id)); else for (let i = 1; i <= n; i++) r.bns.push(mkBn(ty, i, '', full).id); d.regs.push(r); }
   d.main = d.regs[0].id; S.divs[d.id] = d; setP(d, p); for (const b of divBns(d)) log(b, full ? `${name}の部隊として記録を開始。人員${b.str}名` : `${name}の新設で編成`); return d;
 }
-function mkAI(o, k, p, name, f) { const K = D.KIND[k], d = { id: id(), o, k, name, p: 0, path: [], mv: 0, org: 100, dig: 2, sup: 1, max: K.men, men: Math.round(K.men * (f || rr(.85, 1))), q: K.q * rr(.92, 1.08), cd: 0, lost: 0 }; S.divs[d.id] = d; setP(d, p); return d; }
+/* 旧政権側は師団単位で計算し、大隊の帳簿は師団が消えた後も残す。
+   約500名で1個大隊。旧版からの再開時は、その時点の現員を期首にする。 */
+function startBook(d) {
+  const count = Math.ceil(d.max / 500);
+  const bns = Array.from({ length: count }, (_, i) => {
+    const men = Math.floor(d.men / count) + (i < d.men % count ? 1 : 0);
+    return { start: men, men, recv: 0, l: 0, cap: 0, other: 0 };
+  });
+  S.foeBooks[d.id] = { from: S.h, n: d.name, o: d.o, k: d.k, bns };
+}
+
+/* 参加時点で写しを取る。推定倍率の乱数は従来どおり初回の損害計算時に引く。 */
+function aiPart(rec, d) {
+  if (!rec) return null;
+  const enemy = side(d.o) === 2, list = enemy ? rec.foe : rec.ally;
+  let x = list.find(q => q.id === d.id);
+  if (!x) {
+    x = { id: d.id, o: d.o, n: d.name, k: d.k, m: d.men, l: 0, e: 0 };
+    if (enemy && rec.foeDetail) x.bns = S.foeBooks[d.id].bns.map(b => ({ st: b.men, l: 0, cap: 0 }));
+    list.push(x);
+  }
+  return x;
+}
+
+/* 損害は現員、補充は空きに比例配分。累積値を丸めて端数を残さず、
+   丸めの起点を毎時ずらす。戦闘用の乱数や師団の増減数には影響しない。 */
+function changeAI(d, n, reason, x) {
+  const add = reason === 'recv', book = S.foeBooks[d.id];
+  if (n && book) {
+    const total = add ? d.max - d.men : d.men;
+    let carry = (S.h * 7919 + d.men) % total;
+    book.bns.forEach((b, i) => {
+      const space = Math.floor(d.max / book.bns.length) + (i < d.max % book.bns.length ? 1 : 0) - b.men;
+      carry += n * (add ? space : b.men);
+      const share = Math.floor(carry / total);
+      carry %= total;
+      b.men += add ? share : -share;
+      b[reason] += share;
+      if (x && x.bns) x.bns[i][reason] += share;
+    });
+    if (reason === 'l' || reason === 'cap') {
+      S.foeLoss += n;
+      if (reason === 'cap') { S.cap += n; S.foeEst += n; }
+      else if (x) S.foeEst += Math.round(n * x.e);
+    }
+  }
+  d.men += add ? n : -n;
+  if (reason === 'l') d.lost += n;
+  if (x) x[reason] = (x[reason] || 0) + n;
+}
+
+function mkAI(o, k, p, name, f) { const K = D.KIND[k], d = { id: id(), o, k, name, p: 0, path: [], mv: 0, org: 100, dig: 2, sup: 1, max: K.men, men: Math.round(K.men * (f || rr(.85, 1))), q: K.q * rr(.92, 1.08), cd: 0, lost: 0 }; if (side(o) === 2) startBook(d); S.divs[d.id] = d; setP(d, p); return d; }
 const divBns = d => d.regs.flatMap(r => r.bns.map(i => S.bns[i])), isBL = d => !!d.regs;
 const whereBn = bid => { for (const k in S.divs) { const d = S.divs[k]; if (d.regs) for (const r of d.regs) if (r.bns.includes(bid)) return { d, r }; } return null; };
 const bnShort = b => b.nm || `第${b.no}大隊`, bnName = b => { if (b.dead) return b.dead; const w = whereBn(b.id); return b.nm ? b.nm : (w ? w.r.name + ' ' : '') + `第${b.no}大隊`; };
@@ -104,7 +155,7 @@ function speedOf(d) { if (!isBL(d)) return D.KIND[d.k].sp; let s = 0, n = 0; for
 function firstCo() { const d = Object.values(S.divs).find(d => isBL(d) && d.regs.length > 1 && d.regs[1].bns.length > 2), b = d && S.bns[d.regs[1].bns[2]]; if (b && b.str > 60) CO.start(S, b, 3, rnd); }
 const DF = () => D.DIFF[S.dif === undefined ? 1 : S.dif];
 function create(seed, dif) {
-  S = { v: 3, dif: dif === undefined ? 1 : dif, seed: seed | 0, h: 0, nid: 1, ctl: new Array(NP + 1).fill('NA'), divs: {}, bns: {}, armies: [], act: {}, battles: [], hist: [], news: [], ev: 0, pool: D.POOL0, edu: 60, schools: {}, courses: [], over: '', no: 100, cnt: {}, boost: 0, calm: {}, foeLoss: 0, foeEst: 0, cap: 0, wk: null,
+  S = { v: 3, dif: dif === undefined ? 1 : dif, seed: seed | 0, h: 0, nid: 1, ctl: new Array(NP + 1).fill('NA'), divs: {}, bns: {}, armies: [], act: {}, battles: [], hist: [], news: [], ev: 0, pool: D.POOL0, edu: 60, schools: {}, courses: [], over: '', no: 100, cnt: {}, boost: 0, calm: {}, foeBooks: {}, foeLoss: 0, foeEst: 0, cap: 0, wk: null,
     pol: { sup: 62, lv: 0, pub: 'full', hid: 0, lock: -1, royal: -99, cd: {}, votes: [], elect: 104, sch: 0, wel: 0, seats: {} } };
   for (const k in D.POL.parties) S.pol.seats[k] = { up: D.POL.parties[k].up.slice(), lo: D.POL.parties[k].lo.slice() };
   for (const k of D.SCHOOL0) S.schools[k] = { lv: 1, h: -4380, cls: k === 'off' ? 0 : 11 };
@@ -192,7 +243,12 @@ function changeCmd(b, fate) { b.old.push({ n: b.cmd.n, r: b.cmd.r, g: b.cmd.g, f
 /* 師団に損害を与える。fr=兵力に対する割合 */
 function hurt(d, fr, B, retreat) {
   if (fr <= 0) return 0; const rec = B && B.rec ? S.battles.find(r => r.id === B.rec) : null;
-  if (!isBL(d)) { const n = Math.min(d.men, Math.round(d.men * fr * rr(.8, 1.2))); d.men -= n; d.lost += n; if (side(d.o) === 2) S.foeLoss += n; if (rec) { const l = side(d.o) === 2 ? rec.foe : rec.ally; let x = l.find(q => q.id === d.id); if (!x) l.push(x = { id: d.id, o: d.o, n: d.name, k: d.k, m: Math.round(d.men + n), l: 0, e: rr(1.05, 1.8) }); x.l += n; if (side(d.o) === 2) S.foeEst += Math.round(n * x.e); } return n; }
+  if (!isBL(d)) {
+    const n = Math.min(d.men, Math.round(d.men * fr * rr(.8, 1.2))), x = aiPart(rec, d);
+    if (x && !x.e) x.e = rr(1.05, 1.8);
+    changeAI(d, n, 'l', x);
+    return n;
+  }
   const terr = B ? (B.land ? 'beach' : P[B.p].t) : P[d.p || 1].t, g = genOf(d), bs = divBns(d), mp = bs.some(x => x.type === 'mp' && !x.away); let tot = 0; CTX = [rec ? rec.id : 0, B ? B.p : d.p || 0];
   for (const b of bs) {
     if (b.away || b.str < 1) continue; const main = d.regs.find(r => r.id === d.main), R = rec ? partOf(rec, d, b) : null, st0 = b.str;
@@ -218,9 +274,15 @@ function record(B, ds) {
   if (!B.rec) {
     const bl = ds.find(isBL), kind = side(bl.o) === B.side ? 'atk' : 'def', old = S.battles.length && S.battles.slice(-12).find(r => r.p === B.p && r.kind === kind && r.end !== null && S.h - r.end < 120 && r.res === (kind === 'atk' ? 'stop' : 'hold'));
     if (old) { old.end = null; old.res = ''; B.rec = old.id; }
-    else { const n = S.battles.filter(r => r.p === B.p).length + 1, r = { id: id(), p: B.p, name: (n > 1 ? `第${n}次` : '') + `${P[B.p].n}の戦い`, terr: B.land ? 'beach' : P[B.p].t, kind, land: B.land ? 1 : 0, cl: climate(B.p), start: S.h, end: null, res: '', part: {}, ally: [], foe: [], notes: [], days: [] }; r.sn = snap(B.p); S.battles.push(r); B.rec = r.id; }
+    else { const n = S.battles.filter(r => r.p === B.p).length + 1, r = { id: id(), p: B.p, name: (n > 1 ? `第${n}次` : '') + `${P[B.p].n}の戦い`, terr: B.land ? 'beach' : P[B.p].t, kind, land: B.land ? 1 : 0, cl: climate(B.p), start: S.h, end: null, res: '', part: {}, ally: [], foe: [], foeDetail: true, notes: [], days: [] }; r.sn = snap(B.p); S.battles.push(r); B.rec = r.id; }
   }
-  const r = S.battles.find(x => x.id === B.rec); for (const d of ds) if (isBL(d)) for (const b of divBns(d)) if (!b.away && b.str > 0) partOf(r, d, b); const fr = r.fr = r.fr || []; for (const i of B.att) { const d = S.divs[i]; if (!d) continue; if (d.p && !fr.includes(d.p)) fr.push(d.p); if (d.land) r.lf = d.land.from; if (d.drop) r.dp = 1; } return r;
+  const r = S.battles.find(x => x.id === B.rec);
+  for (const d of ds) {
+    if (isBL(d)) {
+      for (const b of divBns(d)) if (!b.away && b.str > 0) partOf(r, d, b);
+    } else if (r.foeDetail && side(d.o) === 2) aiPart(r, d);
+  }
+  const fr = r.fr = r.fr || []; for (const i of B.att) { const d = S.divs[i]; if (!d) continue; if (d.p && !fr.includes(d.p)) fr.push(d.p); if (d.land) r.lf = d.land.from; if (d.drop) r.dp = 1; } return r;
 }
 function join(p, d, o) { let B = S.act[p]; if (!B) B = S.act[p] = { p, side: side(d.o), att: [], h0: S.h, land: o && o.land ? 1 : 0, R: 1, rec: '' }; if (B.side !== side(d.o)) return null; if (!B.att.includes(d.id)) B.att.push(d.id); d.dig = 0; return B; }
 function battles() {
@@ -255,11 +317,16 @@ function surrender(d, B) {
   CTX = [B && B.rec || 0, d.p]; const p = d.p, sd = side(d.o); const near = d.drop ? [] : breakout(d);
   if (near.length && rnd() < (isBL(d) ? .92 : .55)) { const q = near[0], rec = B && B.rec && S.battles.find(r => r.id === B.rec), f = isBL(d) ? rr(.18, .34) : rr(.35, .6); let n = 0;
     if (isBL(d)) { for (const b of divBns(d)) if (!b.away) { const m = missing(b, bin(b.str, f), rec ? partOf(rec, d, b) : null); n += m; log(b, `${P[p].n}の包囲を突破して${P[q].n}へ脱出。${m}名が行方不明`); } news(`${d.name}が${P[p].n}の包囲を突破。${n.toLocaleString()}名が行方不明`, 'big', p); }
-    else { n = Math.round(d.men * f); d.men -= n; if (sd === 2) { S.foeLoss += n; S.foeEst += n; S.cap += n; } }
+    else { n = Math.round(d.men * f); changeAI(d, n, 'cap', sd === 2 ? aiPart(rec, d) : null); }
     setP(d, q); d.org = 4; d.path = []; d.mv = 0; d.ret = 0; d.dig = 0; d.man = 0; d.cd = S.h + 96; return; }
   if (isBL(d) && P[p].c) { const port = ports(1).filter(q => q !== p).sort((a, b) => Math.hypot(P[a].x - P[p].x, P[a].y - P[p].y) - Math.hypot(P[b].x - P[p].x, P[b].y - P[p].y))[0]; if (port) { const rec = B && B.rec && S.battles.find(r => r.id === B.rec); let n = 0; for (const b of divBns(d)) if (!b.away) { const m = missing(b, bin(b.str, .38), rec ? partOf(rec, d, b) : null); n += m; log(b, `${P[p].n}で退路を断たれ、海から脱出。${m}名が行方不明`); } news(`${d.name}が${P[p].n}から海路で脱出。${n.toLocaleString()}名が行方不明`, 'big', p); sail(d, port); d.org = 5; return; } }
   if (isBL(d)) { let n = 0; const rec = B && B.rec && S.battles.find(r => r.id === B.rec); for (const b of divBns(d).slice()) { if (b.away) continue; const m = missing(b, b.str, rec ? partOf(rec, d, b) : null); n += m; log(b, `${P[p].n}で包囲され降伏。${m}名が捕虜・行方不明`); b.dead = bnName(b); b.deadH = S.h; } news(`${d.name}が${P[p].n}で包囲され降伏。${n.toLocaleString()}名が捕虜・行方不明`, 'big', p); polShift(-10); }
-  else { fell(d, d.men); if (sd === 2) { S.foeLoss += d.men; S.foeEst += d.men; S.cap += d.men; } if (B && B.rec) { const r = S.battles.find(x => x.id === B.rec), l = sd === 2 ? r.foe : r.ally; let x = l.find(q => q.id === d.id); if (!x) l.push(x = { id: d.id, o: d.o, n: d.name, k: d.k, m: d.men, l: 0, e: 1 }); x.cap = d.men; } if (VIS && VIS[p]) news(`${d.name}が${P[p].n}で包囲され降伏。捕虜${d.men.toLocaleString()}名`, sd === 2 ? 'win' : 'bad', p); }
+  else {
+    const n = d.men, rec = B && B.rec && S.battles.find(r => r.id === B.rec);
+    fell(d, n);
+    changeAI(d, n, 'cap', aiPart(rec, d));
+    if (VIS && VIS[p]) news(`${d.name}が${P[p].n}で包囲され降伏。捕虜${n.toLocaleString()}名`, sd === 2 ? 'win' : 'bad', p);
+  }
   kill(d);
 }
 const breakout = d => { const sd = side(d.o), dd = distFrom(d.p, 0, 3), o = []; for (let q = 1; q <= NP; q++) if (dd[q] > 1 && friendly(sd, q) && !foesAt(sd, q).length && (SUP[sd][q] || 0) > .2) o.push(q); return o.sort((a, b) => dd[a] - dd[b]); };
@@ -299,7 +366,7 @@ function take(p, o, was) {
 const ports = sd => { const o = []; for (let p = 1; p <= NP; p++) if (P[p].city && P[p].city.port && friendly(sd, p)) o.push(p); return o; };
 function sail(d, to, land) { const r = seaRoute(d.p, to); d.sea = { a: d.p, b: to, t: 0, need: Math.max(24, r.len / 9), sunk: rnd() < (land ? .10 : .045) ? rr(.2, .9) : 0, land: land ? 1 : 0 }; setP(d, 0); d.dig = 0; if (isBL(d)) for (const b of divBns(d)) if (!b.away) log(b, `${P[d.sea.a].n}から${P[to].n}へ出航`); }
 function voyage(d) {
-  const s = d.sea; s.t++; if (s.sunk && s.t / s.need > s.sunk) { s.sunk = 0; CTX = [0, 0]; if (isBL(d)) { const b = pick(divBns(d).filter(b => !b.away && b.str > 40)); if (b) { const k = killed(b, bin(b.str, rr(.1, .45)), null, 'sea'), h = admit(b, 'sea', bin(b.str, .15), null); log(b, `輸送船が沈没。海没${k}名、救助後入院${h}名`); news(`${bnName(b)}を乗せた輸送船が沈没。海没${k}名`, 'bad'); } } else d.men = Math.round(d.men * .85); }
+  const s = d.sea; s.t++; if (s.sunk && s.t / s.need > s.sunk) { s.sunk = 0; CTX = [0, 0]; if (isBL(d)) { const b = pick(divBns(d).filter(b => !b.away && b.str > 40)); if (b) { const k = killed(b, bin(b.str, rr(.1, .45)), null, 'sea'), h = admit(b, 'sea', bin(b.str, .15), null); log(b, `輸送船が沈没。海没${k}名、救助後入院${h}名`); news(`${bnName(b)}を乗せた輸送船が沈没。海没${k}名`, 'bad'); } } else changeAI(d, d.men - Math.round(d.men * .85), 'other'); }
   if (s.t < s.need) return; const to = s.b, sd = side(d.o); d.sea = null;
   if (s.land) { d.land.st = 'fight'; d.land.t = 0; d.p = 0; return; }
   if (hostile(sd, to)) { const q = ports(sd).sort((a, b) => Math.hypot(P[a].x - P[to].x, P[a].y - P[to].y) - Math.hypot(P[b].x - P[to].x, P[b].y - P[to].y))[0]; if (!q) return kill(d); d.sea = { a: to, b: q, t: 0, need: Math.max(24, seaRoute(to, q).len / 9), sunk: 0 }; d.path = []; return; }
@@ -349,8 +416,8 @@ function replacements() {
 function recover() {
   for (const k in S.divs) { const d = S.divs[k], t = supTarget(d); d.sup += clamp(t - d.sup, -.10, .16); const inB = d.p && (S.act[d.p] || (d.path[0] > 0 && S.act[d.path[0]] && S.act[d.path[0]].att.includes(d.id)));
     if (!inB && !d.ret) { const g = genOf(d), st = strOf(d); d.org = Math.min(100 * clamp(.45 + st * .62, .3, 1), d.org + D.AI.rec * (.25 + .75 * d.sup) * (d.path.length ? .45 : 1) * (g && g.org ? 1 + g.org : 1)); if (!d.path.length && d.p) { const e = isBL(d) ? divBns(d).filter(b => b.type === 'eng' && b.str > 60).length : 0; d.dig = Math.min(5, d.dig + .4 + e * .12); } }
-    if (d.sup < .1) { d.org = Math.max(0, d.org - 4); if (!isBL(d)) d.men = Math.round(d.men * .985); }
-    if (!isBL(d)) { if (!inB && d.men < d.max && d.sup > .3) d.men = Math.min(d.max, d.men + Math.round(d.max * D.AI.ref * d.sup * (side(d.o) === 2 ? DF().ref : 1))); if (d.men < d.max * .12) { fell(d, 0); kill(d); } } }
+    if (d.sup < .1) { d.org = Math.max(0, d.org - 4); if (!isBL(d)) changeAI(d, d.men - Math.round(d.men * .985), 'other'); }
+    if (!isBL(d)) { if (!inB && d.men < d.max && d.sup > .3) changeAI(d, Math.min(d.max - d.men, Math.round(d.max * D.AI.ref * d.sup * (side(d.o) === 2 ? DF().ref : 1))), 'recv'); if (d.men < d.max * .12) { fell(d, 0); kill(d); } } }
   for (const k in S.act) { const B = S.act[k]; for (const i of B.att) if (S.divs[i]) flush(S.divs[i], B); for (const d of AT[B.p].slice()) if (!B.att.includes(d.id)) flush(d, B); }
 }
 function schoolDay() {
@@ -536,7 +603,13 @@ function tidy(d) { d.regs = d.regs.filter(r => r.bns.length); if (!d.regs.some(r
 /* 人数の収支。0なら矛盾なし */
 const balance = b => b.t.recv + b.t.tin - b.t.tout - (b.str + hospN(b) + b.t.kia + b.t.mia + b.t.dow + b.t.dsick + b.t.dis);
 const totals = () => Object.values(S.bns).reduce((a, b) => { for (const k of ['recv', 'kia', 'mia', 'wia', 'sick', 'dow', 'dsick', 'dis', 'ret']) a[k] += b.t[k]; a.str += b.str; a.hosp += hospN(b); for (const c in b.t.c) { const x = a.c[c] || (a.c[c] = { n: 0, d: 0, r: 0, x: 0, k: 0 }); for (const k in x) x[k] += b.t.c[c][k]; } return a; }, { recv: 0, kia: 0, mia: 0, wia: 0, sick: 0, dow: 0, dsick: 0, dis: 0, ret: 0, str: 0, hosp: 0, c: {} });
-function use(st) { S = st; for (let p = 1; p <= NP; p++) if (S.ctl[p] === 'BL' && P[p].nat === 'PR') S.ctl[p] = 'RV'; index(); AT.s = S; FR = {}; daily0(); if (!Object.values(S.bns).some(b => b.co)) firstCo(); return S; }
+function use(st) {
+  S = st;
+  if (!S.foeBooks) {
+    S.foeBooks = {};
+    if (!S.over) for (const d of Object.values(S.divs)) if (side(d.o) === 2) startBook(d);
+  }
+  for (let p = 1; p <= NP; p++) if (S.ctl[p] === 'BL' && P[p].nat === 'PR') S.ctl[p] = 'RV'; index(); AT.s = S; FR = {}; daily0(); if (!Object.values(S.bns).some(b => b.co)) firstCo(); return S; }
 const vpShare = () => VPALL.reduce((a, p) => a + (friendly(1, p.id) ? p.city.vp : 0), 0) / VPTOT;
 
 root.ENGINE = { create, tick, use, ops, P, ADJ, LM, NP, PN, side, balance, totals, divBns, isBL, whereBn, bnShort, bnName, hospN, capUsed, capMax, tplCap, climate, temp, jdate, dateOf, hoursAt, sumPart, RES, billBlock, week, strOf, menOf, maxOf, widthOf, speedOf, divPow, rate, odds, armyOf, genOf, freeGens, segment, seaRoute, route, frontProv, foesAt, hopHours, enrollBlock, dropBlock, vpShare, ports, distFrom, medLevel,
