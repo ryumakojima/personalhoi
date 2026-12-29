@@ -72,7 +72,11 @@ function bot(S) {
 for (let s = 1; s <= N; s++) {
   const S = E.create(s * 7919, DIF), t0 = Date.now(), tl = [];
   while (!S.over) { E.tick(S); if (S.h % 72 === 0) { if (!PASS) bot(S); check(S); } if (S.h % (24 * 90) === 0) { const c = {}; for (const k in S.divs) { const d = S.divs[k]; c[d.o] = (c[d.o] || 0) + 1; } tl.push(`${E.jdate(S.h)} 解放${(E.vpShare() * 100).toFixed(0)}% ${JSON.stringify(c).replace(/"/g, '')} 支持${S.pol.sup.toFixed(0)} L${S.pol.lv} 補${S.pool} 予${S.edu.toFixed(0)} 枠${E.capUsed()}/${E.capMax()}`); } }
-  check(S); checkFoes(S); const t = E.totals(S); if (LOG) console.log(tl.join('\n'));
+  check(S); checkFoes(S);
+  const ops = new Map((S.operations||[]).map(o=>[o.id,o]));
+  for(const o of ops.values()) if(o.status==='active'||o.status==='planned'||o.progress<0||o.progress>100)fail('終戦時作戦',o);
+  for(const B of S.battles)for(const [,p] of R.entries(B))if(p.opId&&(!ops.has(p.opId)||!ops.get(p.opId).divs.some(d=>d.id===p.divId)))fail('作戦所属',B.id,p.opId);
+  const t = E.totals(S); if (LOG) console.log(tl.join('\n'));
   console.log(`#${s} ${S.over} ${E.jdate(S.h)} 解放${(E.vpShare() * 100).toFixed(0)}% 戦死${t.kia} 戦傷${t.wia} 不明${t.mia} 戦病${t.sick} 戦傷死${t.dow} 戦病死${t.dsick} 詳報${S.battles.length} 敵損害${S.foeLoss}（推定${S.foeEst}） ${Math.round(JSON.stringify(S).length / 1024)}KB ${((Date.now() - t0) / 1000).toFixed(1)}秒`);
 }
 console.log(bad ? `NG ${bad}件` : 'OK 矛盾なし'); process.exitCode = bad ? 1 : 0;

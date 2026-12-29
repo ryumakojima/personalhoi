@@ -97,3 +97,31 @@ dialog{border:0;padding:0;background:none;color:inherit;width:min(560px,calc(100
  #tutorial button{min-height:44px}
  .aim #tutorial{top:calc(var(--bar) + 104px)}
 }
+
+/* 0.6：作戦・戦史・編制を同じ記録画面の導線にする。 */
+.op-progress{display:flex;gap:10px;align-items:center;margin:10px 0 4px}
+.op-progress progress{width:100%;height:12px;accent-color:var(--good)}
+.op-form{display:grid;gap:10px;margin:12px 0}
+.op-form label{display:grid;gap:4px}
+.op-form input,.op-form select{min-height:44px;width:100%}
+.paper input,.paper select{color:#27291f;background:#fff9e9;border:1px solid var(--line);padding:7px}
+.campaign-actions{margin:0 0 12px}
+.campaign-report h3{margin-top:18px}
+.campaign-report td:first-child{text-align:left}
+.hierarchy details{margin:8px 0 8px 12px;border-left:1px solid var(--line);padding-left:10px}
+.hierarchy summary{cursor:pointer;min-height:40px;padding:8px 0}
+.hierarchy ul{padding-left:12px}
+.hierarchy li{padding:4px 0;border-bottom:1px solid var(--line)}
+.hierarchy input{min-height:44px;max-width:55vw}
+@media(max-width:860px){.campaign-actions button,.op-form button,.hierarchy button{min-height:44px}.operation-layout .rl{grid-auto-columns:min(180px,60vw)}}
+@media print{
+ body.print-campaign{background:#fff;color:#222;overflow:visible;height:auto}
+ body.print-campaign>*:not(#big){display:none!important}
+ body.print-campaign #big{position:static;display:block!important;max-width:none;height:auto;background:#fff;box-shadow:none;border:0}
+ body.print-campaign #big>header,body.print-campaign .campaign-actions{display:none!important}
+ body.print-campaign #big .bd,body.print-campaign .campaign-report .scroll{height:auto;overflow:visible;padding:0}
+ body.print-campaign .campaign-report{background:#fff;color:#222;box-shadow:none;padding:0}
+ body.print-campaign .campaign-report button{background:none;color:#222;border:0;box-shadow:none;padding:0;text-decoration:none;font-weight:400}
+ body.print-campaign .campaign-report tr{break-inside:avoid}
+ body.print-campaign .campaign-report thead{display:table-header-group}
+}

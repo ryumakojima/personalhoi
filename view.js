@@ -64,10 +64,24 @@ function draw(now) {
   if (z > .42) { g.strokeStyle = `rgba(18,20,14,${clamp((z - .42) * .8, 0, .46)})`; g.lineWidth = 1 / z; g.stroke(inner); }
   if (z > .6) { g.strokeStyle = 'rgba(30,24,18,.8)'; g.lineWidth = 2.6 / z; g.stroke(rail); g.strokeStyle = 'rgba(214,204,176,.75)'; g.lineWidth = 1.1 / z; g.setLineDash([5 / z, 5 / z]); g.stroke(rail); g.setLineDash([]); }
   g.strokeStyle = 'rgba(12,16,18,.55)'; g.lineWidth = 1.2 / z; g.stroke(coast); g.strokeStyle = 'rgba(14,14,10,.85)'; g.lineWidth = Math.max(2.2 / z, 1.2); g.stroke(bordPath); g.strokeStyle = 'rgba(12,10,8,.95)'; g.lineWidth = Math.max(4.6 / z, 2); g.stroke(frontPath); g.strokeStyle = 'rgba(236,228,204,.8)'; g.lineWidth = Math.max(1.5 / z, .6); g.stroke(frontPath);
+  if(V.layer==='sup'&&!V.past) drawSupplyRoute(z);
   modeHints(z, now); for (const [p, a, w] of [[V.hover, .10, 1.4], [V.prov, .10, 2.4]]) if (p) { g.fillStyle = `rgba(255,250,230,${a})`; g.fill(SHAPE[p]); g.strokeStyle = 'rgba(255,248,222,.85)'; g.lineWidth = w / z; g.stroke(SHAPE[p]); }
   screen(); V.hits = []; g.textAlign = 'center'; g.textBaseline = 'middle'; seaNames(z); if (z < 1.05) nationNames(z); if (z > .62) regionNames(z);
   if (V.past) { cities(z); pastBattles(z, now); } else { fronts(z, now); cities(z); moves(z, now); if (V.scars) scars(z); counters(z, now); bubbles(z, now); } if (V.box) { g.fillStyle = 'rgba(160,200,255,.16)'; g.strokeStyle = '#cfe0ff'; g.lineWidth = 1.2; const b = V.box; g.fillRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); g.strokeRect(b.x0, b.y0, b.x1 - b.x0, b.y1 - b.y0); }
   drawMini();
+}
+/* 日次補給計算が採用した経路。鉄道は実線、陸路は破線。 */
+function drawSupplyRoute(z){
+ const unit=[...V.sel].length===1&&V.S.divs[[...V.sel][0]];
+ const p=V.prov||(unit&&unit.p); if(!p)return;
+ const path=E.supplyRoute(p); if(!path.length)return;
+ g.save();g.lineJoin=g.lineCap='round';
+ for(let i=1;i<path.length;i++){
+  const a=P[path[i-1]],b=P[path[i]],rail=E.ADJ[a.id].some(e=>e.to===b.id&&e.rail),changed=!E.friendly(a.id)||!E.friendly(b.id);
+  g.beginPath();g.moveTo(a.x,a.y);g.lineTo(b.x,b.y);g.setLineDash([]);g.lineWidth=6/z;g.strokeStyle='#19221c';g.stroke();
+  g.lineWidth=3/z;g.strokeStyle=changed?'#e9816e':'#9cece0';g.setLineDash(rail?[]:[5/z,4/z]);g.stroke();
+ }
+ g.setLineDash([]); const s=P[path[0]];g.beginPath();g.arc(s.x,s.y,7/z,0,Math.PI*2);g.fillStyle='#9cece0';g.fill();g.lineWidth=2/z;g.strokeStyle='#17231d';g.stroke();g.restore();
 }
 const vis = (x, y, m) => x > -m && y > -m && x < W + m && y < H + m;
 function modeHints(z, now) { const m = V.mode; if (!m) return; const l = []; if (m.k === 'front') { for (let p = 1; p <= NP; p++) if (E.friendly(p) && P[p].nat === 'PR' && E.ADJ[p].some(e => E.hostile(e.to))) l.push(p); } if (m.k === 'goal') for (let p = 1; p <= NP; p++) if (E.hostile(p) && P[p].city) l.push(p); if (m.k === 'land') for (let p = 1; p <= NP; p++) if (E.hostile(p) && P[p].c) l.push(p); if (m.k === 'drop') { for (let p = 1; p <= NP; p++) if (E.hostile(p) && E.planOrder(V.S, "drop", m.ids, p).some(x => !x.er)) l.push(p); }
