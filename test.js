@@ -1,13 +1,13 @@
 /* node test.js [回数] [--log] [--dif=0〜2] [--passive] : 自動で最後まで遊び、人数の収支・勝敗・日程を見る
    bot: 前線を割り当て、近い都市を順に目標にして攻める。大陸が片づいたら船で次へ向かう */
-const E = require('./engine.js'), D = require('./data.js'), O = E.ops, args = process.argv.slice(2), N = +(args.find(a => /^\d+$/.test(a)) || 3), LOG = args.includes('--log'), PASS = args.includes('--passive'), DIF = +((args.find(a => a.startsWith('--dif=')) || '--dif=1').slice(6));
+const R = require('./records.js'), E = require('./engine.js'), D = require('./data.js'), O = E.ops, args = process.argv.slice(2), N = +(args.find(a => /^\d+$/.test(a)) || 3), LOG = args.includes('--log'), PASS = args.includes('--passive'), DIF = +((args.find(a => a.startsWith('--dif=')) || '--dif=1').slice(6));
 if (process.env.AI) Object.assign(D.AI, JSON.parse(process.env.AI));
 let bad = 0; const fail = (...a) => { if (bad++ < 8) console.log('NG', ...a); };
 function check(S) {
   for (const i in S.bns) { const b = S.bns[i], co = b.co; if (!co) continue; const on = new Set(); for (const m of co.seat) if (m >= 0) { if (on.has(m) || co.men[m].s > 1) fail('名簿の席', E.bnName(b), m, co.men[m].s); on.add(m); } co.men.forEach((x, m) => { if (x.s <= 1 && !on.has(m)) fail('名簿の席がない', E.bnName(b), x.n, x.s, E.jdate(S.h)); if (x.s === 1 && !b.hosp[x.c]) fail('名簿の入院', x.n, x.c, E.jdate(S.h)); }); if (co.seat.length !== 130 || co.seat.filter(m => m >= 0 && co.men[m].s === 0).length > Math.max(b.str, 0)) fail('名簿の人数', E.bnName(b), b.str); }
-  for (const i in S.bns) { const b = S.bns[i]; if (E.balance(b) || b.str < 0 || !Number.isFinite(b.exp + b.mor + b.str)) fail('人数の収支', E.jdate(S.h), E.bnName(b), E.balance(b)); }
+  for (const i in S.bns) { const b = S.bns[i]; if (new Set(b.bt).size !== b.bt.length) fail('戦闘ID重複', b.id); if (E.balance(b) || b.str < 0 || !Number.isFinite(b.exp + b.mor + b.str)) fail('人数の収支', E.jdate(S.h), E.bnName(b), E.balance(b)); }
   for (const k in S.divs) { const d = S.divs[k]; if (!Number.isFinite(d.org + d.sup + (d.men || 0)) || (!d.p && !d.sea && !d.land && !d.drop)) fail('師団の状態', d.name, JSON.stringify({ p: d.p, org: d.org, sup: d.sup, path: d.path })); if (d.p && E.at(d.p).filter(x => x === d).length !== 1) fail('位置の索引', d.name); if (d.p && !d.path.length && E.hostile(d.p) && E.isBL(d)) fail('敵の州で止まっている', d.name, E.P[d.p].n, d.ret, E.jdate(S.h)); }
-  for (const B of S.battles) if (B.end !== null && !B.ok) { B.ok = 1; for (const p of Object.values(B.part)) { let w = 0, k = 0; for (const c in p.c) if (D.CAUSES[c].k === 'w') w += p.c[c]; for (const c in p.k) k += p.k[c]; if (w !== p.wia || k !== p.kia) fail('詳報の合計', B.name); } }
+  for (const B of S.battles) if (B.end !== null && !B.ok) { B.ok = 1; const sum = R.sum(R.entries(B)), total = E.sumPart(B); if (Object.keys(total).some(k => sum[k] !== total[k])) fail('詳報参加人数', B.id); for (const p of Object.values(B.part)) { let w = 0, k = 0; for (const c in p.c) if (D.CAUSES[c].k === 'w') w += p.c[c]; for (const c in p.k) k += p.k[c]; if (w !== p.wia || k !== p.kia) fail('詳報の合計', B.name); } }
 }
 function checkFoes(S) {
   let losses = 0, captured = 0;

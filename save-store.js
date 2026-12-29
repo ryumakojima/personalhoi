@@ -1,0 +1,42 @@
+/* 保存の失敗と未保存を区別する。書き込みは順番に実行する。 */
+(function (root) {
+  const obj = x => x && typeof x === 'object' && !Array.isArray(x);
+  function parse(text, E, D) {
+    if (text == null) return null;
+    const s = JSON.parse(text), bad = () => { throw new Error('セーブの形式または地図が一致しない'); };
+    if (!obj(s) || s.v !== 3 || (s.mapId && s.mapId !== E.MAP_ID) || !Number.isSafeInteger(s.h) || s.h < 0 || !Number.isInteger(s.seed)) bad();
+    if (!Array.isArray(s.ctl) || s.ctl.length !== E.NP + 1 || !s.ctl.every(o => Object.hasOwn(D.NATIONS,o))) bad();
+    if (!['divs','bns','act','pol','schools','cnt','calm','wk'].every(k => obj(s[k])) || !['armies','battles','news','hist','courses'].every(k => Array.isArray(s[k]))) bad();
+    const province = p => Number.isInteger(p) && p >= 0 && p <= E.NP;
+    for (const [id,d] of Object.entries(s.divs)) {
+      if (!obj(d) || d.id !== id || !Object.hasOwn(D.NATIONS,d.o) || !province(d.p) || !Array.isArray(d.path)) bad();
+      if (d.regs && (!Array.isArray(d.regs) || !d.regs.every(r => obj(r) && Array.isArray(r.bns) && r.bns.every(i => Object.hasOwn(s.bns,i))))) bad();
+    }
+    for (const [id,b] of Object.entries(s.bns)) if (!obj(b) || b.id !== id || !Object.hasOwn(D.TYPES,b.type) || !Array.isArray(b.bt) || !obj(b.t) || !obj(b.hosp)) bad();
+    for (const B of s.battles) if (!obj(B) || !province(B.p) || !B.p || !obj(B.part) || !['foe','ally','days','notes'].every(k => Array.isArray(B[k])) || (B.quiet && !Array.isArray(B.quiet))) bad();
+    if (s.daily && (!Array.isArray(s.daily.sup) || s.daily.sup.length !== 2 || ![...s.daily.sup,s.daily.vis].every(a => Array.isArray(a) && a.length === E.NP + 1 && a.every((x,i) => Number.isFinite(x) && (i === 0 || (x >= 0 && x <= 1)))) || !Number.isFinite(s.vp1))) bad();
+    return s;
+  }
+  function transaction(mode, fn) {
+    return new Promise((resolve, reject) => {
+      const r = indexedDB.open('senki', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('kv');
+      r.onerror = () => reject(r.error);
+      r.onblocked = () => reject(new Error('保存領域が開かれている'));
+      r.onsuccess = () => {
+        const db = r.result;
+        try {
+          const t = db.transaction('kv', mode), q = fn(t.objectStore('kv'));
+          t.oncomplete = () => { db.close(); resolve(q.result); };
+          t.onabort = t.onerror = () => { db.close(); reject(t.error || q.error || new Error('保存処理が中断された')); };
+        } catch (e) { db.close(); reject(e); }
+      };
+    });
+  }
+  let queue = Promise.resolve();
+  function write(text) { const p = queue.then(() => transaction('readwrite', s => s.put(text, 'save3'))); queue = p.catch(() => {}); return p; }
+  const read = () => queue.then(() => transaction('readonly', s => s.get('save3')));
+  const Store = { parse, read, write };
+  root.SAVE_STORE = Store;
+  if (typeof module !== 'undefined') module.exports = Store;
+})(typeof window !== 'undefined' ? window : globalThis);
